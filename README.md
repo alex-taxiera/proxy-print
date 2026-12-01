@@ -139,7 +139,8 @@ Elsewhere:
 - `.storybook/` — Storybook config; stories run as a Vitest browser project.
 - `.github/workflows/` — CI and deploys, see below.
 - `.agents/skills/` — vendored Chakra UI agent skills, pinned by
-  `skills-lock.json`. `.claude/skills/` symlinks to them.
+  `skills-lock.json`. `.claude/skills/` symlinks to them, and also holds
+  `release/`, the skill for cutting a release.
 - `.cursor/sentry.mdc` — Sentry usage rule for agents.
 - `test/rats.xml` — a sample MPC Autofill order XML for manual testing.
 - `public/models/` — TensorFlow.js weights for the upscaler.
@@ -191,9 +192,12 @@ Workflows in `.github/workflows/`:
 - **`deploy-production.yml`** — deploys to production on a `v*` tag.
 - **`deploy-preview.yml`** — manually dispatched; uploads a Worker version under
   a per-branch preview alias and reports the URL in the job summary.
-- **`manual-release.yml`** — manually dispatched from `trunk`; bumps the
-  version, tags it, and opens a draft release. Pushing the tag triggers the
-  production deploy and the desktop release build.
+- **`manual-release.yml`** — manually dispatched from `trunk` with a
+  patch/minor/major choice. It bumps the version from the latest `v*` tag,
+  tags it, and opens a draft release. Pushing the tag triggers the production
+  deploy and the desktop release build. Publishing the draft ships the desktop
+  update. The `release` agent skill in `.claude/skills/release/` goes through
+  the whole process, from the release notes to publishing.
 - **`desktop-release.yml`** — on a `v*` tag, builds the desktop app for
   Windows, macOS and Linux and attaches the installers and updater manifest to
   that draft release. Dispatched by hand it only builds, keeping the installers

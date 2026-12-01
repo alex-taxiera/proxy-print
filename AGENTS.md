@@ -144,6 +144,9 @@ importer reads the manifest, not the filename — so those did get renamed.
 
 - PRs target `trunk`.
 - Conventional commits, e.g. `fix(preview): split card menu and drag gestures`.
-- Releases go through the `manual-release.yml` workflow, which tags and opens a
-  draft release; the tag triggers the production deploy. Don't bump the version
-  in `package.json` by hand.
+- Releases go through the `manual-release.yml` workflow, run from `trunk` with
+  a patch/minor/major choice. It bumps from the latest `v*` tag, tags, and opens
+  a draft release. The tag triggers the production deploy and the desktop build
+  into that draft, and publishing the draft ships the desktop update. The
+  `release` skill (`.claude/skills/release/`) walks through all of it, from
+  notes to publishing. Don't bump the version in `package.json` by hand.
