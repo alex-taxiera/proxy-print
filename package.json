@@ -7,7 +7,7 @@
     "node": ">=24.0.0"
   },
   "scripts": {
-    "dev": "npm run watch-chakra & vite --host",
+    "dev": "concurrently -k -n chakra,vite -c magenta,cyan \"npm:watch-chakra\" \"vite --host\"",
     "build": "tsc -b && vite build",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
@@ -18,7 +18,7 @@
     "typegen": "chakra typegen src/theme.ts",
     "prepare": "npm run typegen && husky",
     "watch-chakra": "npm run typegen -- --watch",
-    "storybook": "npm run watch-chakra & storybook dev -p 6006",
+    "storybook": "concurrently -k -n chakra,storybook -c magenta,cyan \"npm:watch-chakra\" \"storybook dev -p 6006\"",
     "build-storybook": "storybook build",
     "test": "vitest",
     "test:run": "vitest run",
@@ -91,6 +91,7 @@
     "@vitest/browser-playwright": "^4.1.8",
     "@vitest/coverage-v8": "^4.1.8",
     "babel-plugin-react-compiler": "^1.0.0",
+    "concurrently": "^10.0.7",
     "eslint": "^9.39.4",
     "eslint-config-prettier": "^10.1.8",
     "eslint-plugin-react": "^7.37.5",
