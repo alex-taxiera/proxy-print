@@ -1,5 +1,7 @@
 import { Box, Center, HStack } from "@chakra-ui/react";
 
+import { InstallAppButton } from "@/components/InstallApp/InstallAppButton";
+
 import { TITLE_BAR_ID, windowFrame } from "@/desktop/window";
 
 import { CommunityBanner } from "./CommunityBanner";
@@ -58,6 +60,7 @@ export const Header = () => {
           Print My Proxy
         </Box>
         <HStack gap={{ base: "2", sm: "4" }}>
+          <InstallAppButton />
           <UpdateButton />
           <SocialLinks />
         </HStack>
