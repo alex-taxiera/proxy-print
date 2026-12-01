@@ -3,9 +3,12 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Provider } from "@/components/ui/provider";
 import { Toaster } from "@/components/ui/toaster";
 
+import { CardAnvilPrintDialog } from "@/components/CardAnvilPrintDialog";
+
 import { ImageSelectionProvider } from "@/context/ImageSelectionProvider";
 import { ImagesProvider } from "@/context/ImagesProvider";
 import { PreviewProvider } from "@/context/PreviewProvider";
+import { IS_DESKTOP } from "@/desktop/window";
 import { useImageLoadingProgress } from "@/hooks/useImageLoadingProgress";
 import { useSettingsStore } from "@/store/settingsStore";
 
@@ -31,6 +34,8 @@ function AppContent() {
       <ImageSelectionProvider>
         <PreviewProvider>
           <Layout />
+          {/* Cards Card Anvil hands over to print (desktop only). */}
+          {IS_DESKTOP && <CardAnvilPrintDialog />}
         </PreviewProvider>
       </ImageSelectionProvider>
     </ImagesProvider>

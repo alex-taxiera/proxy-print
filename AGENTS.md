@@ -105,6 +105,16 @@ importer reads the manifest, not the filename — so those did get renamed.
   CORS headers. Image downloads still go through the existing CDN path in
   `src/queries/images.ts`. mpcfill.com runs an older build than the upstream
   repo: `/3/editorSearch/` 404s there and the client falls back to `/2/`.
+- **Card Anvil hands over print jobs.** Card Anvil's desktop app starts this
+  one with `--cardanvil-print <manifest>` to send it forged cards to lay out
+  (Card Anvil's "PDF" export). `src-tauri/src/cardanvil_print.rs` checks the
+  manifest, copies the images into app data, deletes the manifest as Card
+  Anvil's receipt, and queues the request; `CardAnvilPrintDialog` offers it as
+  a new project. A second launch reaches the running app through
+  `tauri-plugin-single-instance`. **Card Anvil owns the protocol**
+  (`docs/print-jobs.md` in its repo), and
+  `src-tauri/tests/fixtures/print-job-v1.cardanvil-print` is a byte-identical
+  copy of its example: change both together.
 - **Downloads go through `downloadBlob`.** On desktop it opens a save dialog
   and writes the file; don't create blob anchors elsewhere.
 - **`tauri dev` is not the shipped app.** It loads the Vite dev server, so the

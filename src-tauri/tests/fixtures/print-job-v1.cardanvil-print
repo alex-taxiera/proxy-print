@@ -1,0 +1,58 @@
+{
+  "kind": "cardanvil.print-job",
+  "version": 1,
+  "id": "0123456789abcdef0123456789abcdef",
+  "createdAt": "2026-12-01T09:30:00Z",
+  "source": {
+    "app": "Card Anvil",
+    "version": "1.4.0",
+    "url": "https://cardanvil.com"
+  },
+  "title": "Karn's Workshop",
+  "cardSize": {
+    "widthMm": 63.0,
+    "heightMm": 88.0
+  },
+  "items": [
+    {
+      "front": {
+        "path": "C:\\Users\\Example\\AppData\\Local\\com.cardanvil\\print-jobs\\0123456789abcdef0123456789abcdef\\Lightning Bolt.png",
+        "mime": "image/png",
+        "widthPx": 3264,
+        "heightPx": 4440,
+        "bleedMm": {
+          "x": 3.044,
+          "y": 2.99
+        }
+      },
+      "back": {
+        "path": "C:\\Users\\Example\\AppData\\Local\\com.cardanvil\\print-jobs\\0123456789abcdef0123456789abcdef\\Card Back.jpeg",
+        "mime": "image/jpeg",
+        "widthPx": 1632,
+        "heightPx": 2220,
+        "bleedMm": {
+          "x": 3.044,
+          "y": 2.99
+        }
+      },
+      "quantity": 4,
+      "card": {
+        "name": "Lightning Bolt",
+        "set": "lea",
+        "collectorNumber": "161"
+      }
+    },
+    {
+      "front": {
+        "path": "C:\\Users\\Example\\AppData\\Local\\com.cardanvil\\print-jobs\\0123456789abcdef0123456789abcdef\\Delver of Secrets.png",
+        "mime": "image/png",
+        "widthPx": 3264,
+        "heightPx": 4440,
+        "bleedMm": {
+          "x": 3.044,
+          "y": 2.99
+        }
+      }
+    }
+  ]
+}

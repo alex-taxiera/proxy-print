@@ -1,3 +1,4 @@
+mod cardanvil_print;
 mod mpcfill;
 
 use tauri::Manager;
@@ -33,7 +34,31 @@ fn open_main_window(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> 
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    #[allow(unused_mut)]
+    let mut builder = tauri::Builder::default();
+
+    // Before every other plugin, as the plugin requires: a second launch has
+    // to be stopped before it opens a window of its own. Its arguments come
+    // here instead, which is how Card Anvil hands over a print job while this
+    // app is already running.
+    #[cfg(desktop)]
+    {
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.unminimize();
+                let _ = window.show();
+                let _ = window.set_focus();
+            }
+            cardanvil_print::receive(
+                app,
+                cardanvil_print::manifests_from_args(
+                    argv.into_iter().skip(1).map(std::ffi::OsString::from),
+                ),
+            );
+        }));
+    }
+
+    builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_opener::init())
@@ -49,9 +74,21 @@ pub fn run() {
             app.manage(mpcfill::MpcFillClient::new(&version)?);
 
             open_main_window(app)?;
+
+            // Jobs an earlier run left unanswered come before a new one.
+            cardanvil_print::load_saved(app.handle());
+            cardanvil_print::receive(
+                app.handle(),
+                cardanvil_print::manifests_from_args(std::env::args_os().skip(1)),
+            );
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![mpcfill::mpcfill_request])
+        .invoke_handler(tauri::generate_handler![
+            mpcfill::mpcfill_request,
+            cardanvil_print::cardanvil_print_pending,
+            cardanvil_print::cardanvil_print_read_image,
+            cardanvil_print::cardanvil_print_resolve,
+        ])
         .run(tauri::generate_context!())
         .expect("error while running Print My Proxy");
 }

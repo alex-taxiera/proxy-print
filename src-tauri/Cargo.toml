@@ -25,4 +25,7 @@ url = "2"
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri-plugin-process = "2"
+# A second launch, such as Card Anvil handing over a print job
+# (`--cardanvil-print`, see cardanvil_print.rs), goes to the running app.
+tauri-plugin-single-instance = "2"
 tauri-plugin-updater = "2"
