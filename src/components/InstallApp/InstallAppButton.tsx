@@ -20,16 +20,17 @@ export const InstallAppButton = () => {
   return (
     <>
       <Button
-        size={{ base: "2xs", sm: "xs" }}
+        size={{ base: "2xs", md: "xs" }}
         variant="outline"
         colorPalette="accent"
-        color="fg"
         aria-label="Install App"
+        // Phones can't run the desktop app; the room is better left to the title.
+        hideBelow="sm"
         onClick={() => setOpen(true)}
       >
         <LuMonitorDown />
-        {/* Icon only on phones, where the header is short of room. */}
-        <Box as="span" hideBelow="sm">
+        {/* Icon only in the compact header, where room is short. */}
+        <Box as="span" hideBelow="md">
           Install App
         </Box>
       </Button>

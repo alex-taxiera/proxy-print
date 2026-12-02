@@ -48,18 +48,18 @@ export const Header = () => {
         maxWidth="8xl"
         justifyContent="space-between"
         {...(frame === "browser"
-          ? { paddingY: "1", paddingX: { base: "2", sm: "4" } }
+          ? { paddingY: "1", paddingX: { base: "2", md: "4" } }
           : titleBarProps(frame))}
       >
         <Box
           as="h1"
           flex="1"
-          fontSize={{ base: "sm", sm: "xl" }}
+          fontSize={{ base: "sm", md: "xl" }}
           fontWeight="bold"
         >
           Print My Proxy
         </Box>
-        <HStack gap={{ base: "2", sm: "4" }}>
+        <HStack gap={{ base: "1", md: "2" }}>
           <InstallAppButton />
           <UpdateButton />
           <SocialLinks />

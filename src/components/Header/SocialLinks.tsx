@@ -5,8 +5,8 @@ export const SocialLinks = () => {
   return (
     <ButtonGroup
       color="fg"
-      size={{ base: "2xs", sm: "xs" }}
-      gap={{ base: "2", sm: "4" }}
+      size={{ base: "2xs", md: "xs" }}
+      gap={{ base: "1", md: "2" }}
       variant="ghost"
       colorPalette="accent"
     >
@@ -28,7 +28,7 @@ export const SocialLinks = () => {
           target="_blank"
           rel="noopener noreferrer"
         >
-          <Icon size={{ base: "sm", sm: "md" }}>
+          <Icon size={{ base: "sm", md: "md" }}>
             <FaGithub />
           </Icon>
         </a>
@@ -39,7 +39,7 @@ export const SocialLinks = () => {
           target="_blank"
           rel="noopener noreferrer"
         >
-          <Icon size={{ base: "sm", sm: "md" }}>
+          <Icon size={{ base: "sm", md: "md" }}>
             <FaDiscord />
           </Icon>
         </a>
@@ -50,7 +50,7 @@ export const SocialLinks = () => {
           target="_blank"
           rel="noopener noreferrer"
         >
-          <Icon size={{ base: "sm", sm: "md" }}>
+          <Icon size={{ base: "sm", md: "md" }}>
             <FaPaypal />
           </Icon>
         </a>
