@@ -30,6 +30,9 @@ Hold on to these throughout:
   stays at `0.0.0` on purpose.
 - **No pre-releases.** Windows' MSI bundler rejects versions like `2.2.0-rc1`, and the workflow
   only offers patch/minor/major. If the user wants one, say it needs workflow changes first.
+  For trying installers out, point them at the `desktop-beta` pre-release: every merge into
+  `trunk` rebuilds it, and the dev site's Install App dialog offers it. The workflow owns it:
+  never edit it by hand or turn it into a full release.
 
 The remote is `origin` and the default branch is `trunk`. Commit messages and PR titles follow
 Conventional Commits.

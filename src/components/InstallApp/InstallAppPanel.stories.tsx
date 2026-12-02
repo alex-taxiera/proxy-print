@@ -13,6 +13,8 @@ const asset = (name: string, size: number) => ({
 
 const release: Release = {
   tag_name: "v2.2.0",
+  name: "v2.2.0",
+  prerelease: false,
   html_url: "https://github.com/alex-taxiera/proxy-print/releases/tag/v2.2.0",
   assets: [
     asset("Print.My.Proxy_2.2.0_x64-setup.exe", 9.4 * MB),
@@ -52,6 +54,23 @@ export const MacOS: Story = {
 
 export const Linux: Story = {
   args: { state: { status: "ready", release }, os: "linux" },
+};
+
+export const Beta: Story = {
+  args: {
+    state: {
+      status: "ready",
+      release: {
+        ...release,
+        tag_name: "desktop-beta",
+        name: "Desktop beta (531f021)",
+        prerelease: true,
+        html_url:
+          "https://github.com/alex-taxiera/proxy-print/releases/tag/desktop-beta",
+      },
+    },
+    os: "windows",
+  },
 };
 
 export const UnknownSystem: Story = {

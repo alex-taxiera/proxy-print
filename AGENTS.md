@@ -160,3 +160,6 @@ importer reads the manifest, not the filename — so those did get renamed.
   into that draft, and publishing the draft ships the desktop update. The
   `release` skill (`.claude/skills/release/`) walks through all of it, from
   notes to publishing. Don't bump the version in `package.json` by hand.
+- Every push to `trunk` also rebuilds the `desktop-beta` pre-release
+  (`desktop-release.yml`), which the dev site's Install App dialog offers.
+  The tag is shared with `BETA_TAG` in `src/desktop-release/github.ts`.
