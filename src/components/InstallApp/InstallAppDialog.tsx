@@ -13,14 +13,22 @@ import {
 } from "@/components/ui/dialog";
 
 import { fetchDesktopRelease } from "@/desktop-release/github";
-import { detectDesktopOs } from "@/utils/platform";
+import { type DesktopOs, detectDesktopOs } from "@/utils/platform";
 
 import { InstallAppPanel, type ReleaseState } from "./InstallAppPanel";
 
-export type InstallAppDialogProps = Omit<DialogRootProps, "children">;
+export type InstallAppDialogProps = Omit<DialogRootProps, "children"> & {
+  /** The system tab asked for; `null` opens on the visitor's. */
+  os: DesktopOs | null;
+  onOsChange: (os: DesktopOs) => void;
+};
 
 /** Download links for the desktop app, for the visitor's system first. */
-export function InstallAppDialog(props: InstallAppDialogProps) {
+export function InstallAppDialog({
+  os,
+  onOsChange,
+  ...props
+}: InstallAppDialogProps) {
   return (
     // Mounted on open, so GitHub is only asked once someone wants the app.
     <DialogRoot
@@ -42,7 +50,7 @@ export function InstallAppDialog(props: InstallAppDialogProps) {
               from MPCFill and taking print jobs straight from Card Anvil. It
               updates itself when a new version is out.
             </Text>
-            <LatestRelease />
+            <LatestRelease selected={os} onSelect={onOsChange} />
           </Stack>
         </DialogBody>
       </DialogContent>
@@ -50,7 +58,13 @@ export function InstallAppDialog(props: InstallAppDialogProps) {
   );
 }
 
-function LatestRelease() {
+function LatestRelease({
+  selected,
+  onSelect,
+}: {
+  selected: DesktopOs | null;
+  onSelect: (os: DesktopOs) => void;
+}) {
   const [os] = useState(() => detectDesktopOs(navigator));
   const { data, error, isPending } = useQuery({
     queryKey: ["desktop-release"],
@@ -65,5 +79,12 @@ function LatestRelease() {
       ? { status: "error", message: error.message }
       : { status: "ready", release: data ?? null };
 
-  return <InstallAppPanel state={state} os={os} />;
+  return (
+    <InstallAppPanel
+      state={state}
+      os={os}
+      selected={selected}
+      onSelect={onSelect}
+    />
+  );
 }
