@@ -271,7 +271,10 @@ Install App dialog offers it on the dev site, branch previews and local dev,
 and offers the latest full release everywhere else. The beta has no
 `latest.json` and pre-releases are never GitHub's "latest", so installed apps
 never update to it. It keeps `package.json`'s version, so its installers carry
-the current release's version number.
+the current release's version number. A beta install keeps the normal updater:
+it never sees newer betas, but offers the first full release newer than that
+version. The dialog tells dev-site visitors so, and points them to
+printmyproxy.com for the regular app.
 
 Updates are signed. One-time setup:
 
