@@ -7,6 +7,12 @@ name: Desktop Release
 # Manual Release creates for that tag. Publishing the draft is what makes the
 # update visible to installed apps.
 #
+# On a push to trunk — the same trigger as Deploy Staging — it builds a beta and
+# replaces the installers on the `desktop-beta` pre-release, which the dev site's
+# Install App dialog offers. A newer push cancels the build of an older one. The
+# beta isn't signed for the updater and pre-releases are never "latest", so
+# installed apps never update to it.
+#
 # Run by hand, it only builds: the installers are kept as workflow artifacts
 # and no release is touched.
 
@@ -14,7 +20,15 @@ on:
   push:
     tags:
       - "v*"
+    branches:
+      - trunk
   workflow_dispatch:
+
+# Each trunk push replaces the beta, so only the newest one needs building.
+# Every other run gets a group of its own and is never cancelled.
+concurrency:
+  group: ${{ github.event_name == 'push' && github.ref_type == 'branch' && 'desktop-beta' || format('desktop-release-{0}', github.run_id) }}
+  cancel-in-progress: true
 
 permissions:
   contents: write
@@ -23,6 +37,8 @@ jobs:
   build:
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
+    # Release commits are built by their tag's run instead.
+    if: ${{ !(github.ref_type == 'branch' && github.event_name == 'push' && startsWith(github.event.head_commit.message, 'chore(release):')) }}
 
     strategy:
       fail-fast: false
@@ -40,7 +56,7 @@ jobs:
 
     env:
       IS_RELEASE: ${{ github.ref_type == 'tag' }}
-      VITE_SENTRY_ENV: production
+      VITE_SENTRY_ENV: ${{ github.event_name == 'push' && github.ref_type == 'branch' && 'staging' || 'production' }}
       VITE_SENTRY_DSN: ${{ secrets.VITE_SENTRY_DSN }}
       VITE_CLOUDFLARE_ORIGINS: ${{ secrets.VITE_CLOUDFLARE_ORIGINS }}
 
@@ -90,14 +106,14 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           tauriScript: npm run tauri --
-          # Empty when run by hand, which makes this a build with no upload.
+          # Empty for a beta or a run by hand, which makes this a build with no upload.
           tagName: ${{ env.IS_RELEASE == 'true' && github.ref_name || '' }}
           releaseDraft: true
           includeUpdaterJson: true
           # Updater artifacts need the signing key, so only releases make them.
           args: ${{ env.IS_RELEASE == 'true' && '--config src-tauri/tauri.release.conf.json' || '' }} ${{ matrix.args }}
 
-      - name: Keep the installers from a manual run
+      - name: Keep the installers from a beta or a run by hand
         if: env.IS_RELEASE != 'true'
         uses: actions/upload-artifact@v4
         with:
@@ -110,3 +126,68 @@ jobs:
             src-tauri/target/**/release/bundle/deb/*.deb
             src-tauri/target/**/release/bundle/rpm/*.rpm
             src-tauri/target/**/release/bundle/appimage/*.AppImage
+
+  publish-beta:
+    name: Publish beta
+    needs: build
+    if: github.event_name == 'push' && github.ref_type == 'branch'
+    runs-on: ubuntu-latest
+
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      # The Install App dialog looks for this tag (BETA_TAG in
+      # src/desktop-release/github.ts). Keep the two in step.
+      TAG: desktop-beta
+
+    steps:
+      - name: Download the installers
+        uses: actions/download-artifact@v4
+        with:
+          pattern: print-my-proxy-*
+          path: installers
+          merge-multiple: true
+
+      # GitHub turns spaces in asset names into dots; doing it first lets the
+      # stale-file check below compare names.
+      - name: Collect the installers
+        run: |
+          mkdir upload
+          find installers -type f -print0 | while IFS= read -r -d '' file; do
+            name=$(basename "$file")
+            cp "$file" "upload/${name// /.}"
+          done
+          ls -l upload
+
+      - name: Point the beta tag at this commit
+        run: |
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" >/dev/null 2>&1; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/$TAG" \
+              -f sha="$GITHUB_SHA" -F force=true >/dev/null
+          else
+            gh api -X POST "repos/$GITHUB_REPOSITORY/git/refs" \
+              -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA" >/dev/null
+          fi
+
+      # Files are replaced in place, so the dialog never finds the beta empty.
+      - name: Replace the beta's installers
+        run: |
+          TITLE="Desktop beta (${GITHUB_SHA::7})"
+          NOTES="Built automatically from trunk at $GITHUB_SHA and replaced on every merge. For trying changes out before a release: installed apps never update to it."
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --title "$TITLE" --notes "$NOTES" --prerelease
+          else
+            gh release create "$TAG" --verify-tag --title "$TITLE" --notes "$NOTES" --prerelease --latest=false
+          fi
+
+          gh release upload "$TAG" upload/* --clobber
+
+          # Drop files the previous beta had that this one doesn't, such as
+          # installers named for an older version.
+          gh release view "$TAG" --json assets --jq '.assets[].name' | while read -r name; do
+            if [ ! -e "upload/$name" ]; then
+              gh release delete-asset "$TAG" "$name" --yes
+            fi
+          done
+
+          echo "Published [$TITLE]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$TAG)" >> "$GITHUB_STEP_SUMMARY"

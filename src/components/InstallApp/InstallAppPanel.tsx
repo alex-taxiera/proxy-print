@@ -78,6 +78,13 @@ function ReleaseDownloads({
 
   return (
     <Stack gap="6">
+      {release.prerelease ? (
+        <Alert status="warning" variant="surface" title="Beta build">
+          {release.name ?? "This build"} comes from the latest changes, not a
+          release. Use it to try things out; installed apps update to the next
+          full release.
+        </Alert>
+      ) : null}
       <Tabs.Root
         value={tab}
         onValueChange={(details) =>
@@ -103,7 +110,10 @@ function ReleaseDownloads({
         ))}
       </Tabs.Root>
       <Text fontSize="sm" color="fg.muted">
-        Version {release.tag_name.replace(/^v/, "")}.{" "}
+        {release.prerelease
+          ? "Beta"
+          : `Version ${release.tag_name.replace(/^v/, "")}`}
+        .{" "}
         <Link
           href={release.html_url}
           target="_blank"

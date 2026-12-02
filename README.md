@@ -200,8 +200,10 @@ Workflows in `.github/workflows/`:
   the whole process, from the release notes to publishing.
 - **`desktop-release.yml`** — on a `v*` tag, builds the desktop app for
   Windows, macOS and Linux and attaches the installers and updater manifest to
-  that draft release. Dispatched by hand it only builds, keeping the installers
-  as workflow artifacts.
+  that draft release. On every push to `trunk` it builds a beta and replaces
+  the installers on the `desktop-beta` pre-release, cancelling the build of
+  any older push. Dispatched by hand it only builds, keeping the installers as
+  workflow artifacts.
 - **`desktop-check.yml`** — formats, lints and tests the Rust crate on PRs
   that touch `src-tauri/`.
 
@@ -263,6 +265,13 @@ How it fits together:
 for a tag. Installed apps check
 `releases/latest/download/latest.json`, so an update reaches users once that
 draft is published.
+
+Every merge into `trunk` also rebuilds the `desktop-beta` pre-release. The
+Install App dialog offers it on the dev site, branch previews and local dev,
+and offers the latest full release everywhere else. The beta has no
+`latest.json` and pre-releases are never GitHub's "latest", so installed apps
+never update to it. It keeps `package.json`'s version, so its installers carry
+the current release's version number.
 
 Updates are signed. One-time setup:
 

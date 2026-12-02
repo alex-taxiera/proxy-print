@@ -12,7 +12,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 
-import { fetchLatestRelease } from "@/desktop-release/github";
+import { fetchDesktopRelease } from "@/desktop-release/github";
 import { detectDesktopOs } from "@/utils/platform";
 
 import { InstallAppPanel, type ReleaseState } from "./InstallAppPanel";
@@ -53,8 +53,8 @@ export function InstallAppDialog(props: InstallAppDialogProps) {
 function LatestRelease() {
   const [os] = useState(() => detectDesktopOs(navigator));
   const { data, error, isPending } = useQuery({
-    queryKey: ["desktop-release", "latest"],
-    queryFn: fetchLatestRelease,
+    queryKey: ["desktop-release"],
+    queryFn: () => fetchDesktopRelease(),
     staleTime: 10 * 60 * 1000,
     retry: 1,
   });
