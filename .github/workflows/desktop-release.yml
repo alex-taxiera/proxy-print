@@ -137,6 +137,8 @@ jobs:
 
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      # This job has no checkout, so `gh release` can't read the repo from git.
+      GH_REPO: ${{ github.repository }}
       # The Install App dialog looks for this tag (BETA_TAG in
       # src/desktop-release/github.ts). Keep the two in step.
       TAG: desktop-beta
