@@ -28,13 +28,20 @@ export type InstallAppPanelProps = {
   state: ReleaseState;
   /** The visitor's system, when the browser says. */
   os: DesktopOs | null;
+  /**
+   * The system tab asked for, such as by a link; it wins over the visitor's
+   * when the release has files for it. Leave both this and `onSelect` out to
+   * let the panel keep the choice itself.
+   */
+  selected?: DesktopOs | null;
+  onSelect?: (os: DesktopOs) => void;
 };
 
 /**
  * The latest release's desktop installers, one tab per system, opening on the
- * visitor's.
+ * one asked for, else the visitor's.
  */
-export function InstallAppPanel({ state, os }: InstallAppPanelProps) {
+export function InstallAppPanel({ state, ...choice }: InstallAppPanelProps) {
   switch (state.status) {
     case "loading":
       return (
@@ -51,21 +58,26 @@ export function InstallAppPanel({ state, os }: InstallAppPanelProps) {
         </Unavailable>
       );
     case "ready":
-      return <ReleaseDownloads release={state.release} os={os} />;
+      return <ReleaseDownloads release={state.release} {...choice} />;
   }
 }
 
 function ReleaseDownloads({
   release,
   os,
-}: {
-  release: Release | null;
-  os: DesktopOs | null;
-}) {
+  selected,
+  onSelect,
+}: Omit<InstallAppPanelProps, "state"> & { release: Release | null }) {
   const installers = groupInstallers(release?.assets ?? []);
   const tabs = DESKTOP_OSES.filter((candidate) => installers[candidate].length);
-  const [picked, setPicked] = useState<DesktopOs | null>(null);
-  const tab = picked ?? (os && tabs.includes(os) ? os : tabs[0]);
+  const [ownPick, setOwnPick] = useState<DesktopOs | null>(null);
+  const picked = onSelect ? (selected ?? null) : ownPick;
+  const select = onSelect ?? setOwnPick;
+  const tab =
+    [picked, os].find(
+      (candidate): candidate is DesktopOs =>
+        candidate !== null && tabs.includes(candidate),
+    ) ?? tabs[0];
 
   if (!release || !tab) {
     return (
@@ -99,9 +111,12 @@ function ReleaseDownloads({
       ) : null}
       <Tabs.Root
         value={tab}
-        onValueChange={(details) =>
-          setPicked(DESKTOP_OSES.find((o) => o === details.value) ?? null)
-        }
+        onValueChange={(details) => {
+          const next = DESKTOP_OSES.find((o) => o === details.value);
+          if (next) {
+            select(next);
+          }
+        }}
         fitted
       >
         <Tabs.List>

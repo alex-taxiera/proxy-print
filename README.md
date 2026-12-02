@@ -276,6 +276,11 @@ it never sees newer betas, but offers the first full release newer than that
 version. The dialog tells dev-site visitors so, and points them to
 printmyproxy.com for the regular app.
 
+The Install App dialog follows the URL hash, so it can be linked to directly:
+`https://printmyproxy.com/#/install` opens it on the visitor's system, and
+`#/install/windows`, `#/install/macos` or `#/install/linux` on that system's
+tab.
+
 Updates are signed. One-time setup:
 
 1. `npm run tauri signer generate -- -w ~/.tauri/print-my-proxy.key`
