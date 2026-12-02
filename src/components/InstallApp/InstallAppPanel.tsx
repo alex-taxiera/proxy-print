@@ -79,10 +79,22 @@ function ReleaseDownloads({
   return (
     <Stack gap="6">
       {release.prerelease ? (
-        <Alert status="warning" variant="surface" title="Beta build">
-          {release.name ?? "This build"} comes from the latest changes, not a
-          release. Use it to try things out; installed apps update to the next
-          full release.
+        // The beta shares the release updater: it never sees newer betas, but
+        // offers the next full release. See desktop-release.yml.
+        <Alert status="warning" variant="surface" title="This is a dev build">
+          It&apos;s built from the latest changes, not a release. Once installed
+          it won&apos;t get newer dev builds; it&apos;ll offer the next full
+          release when one comes out. For the regular app, install it from{" "}
+          <Link
+            href={PRODUCTION_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            fontWeight="semibold"
+            colorPalette="accent"
+          >
+            printmyproxy.com
+          </Link>
+          .
         </Alert>
       ) : null}
       <Tabs.Root
@@ -135,6 +147,9 @@ function ReleaseDownloads({
     </Stack>
   );
 }
+
+/** Where the regular app is offered: production only offers full releases. */
+const PRODUCTION_URL = "https://printmyproxy.com";
 
 const OS_ICON: Record<DesktopOs, IconType> = {
   windows: FaWindows,
