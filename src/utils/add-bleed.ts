@@ -163,7 +163,22 @@ export function addBleedEdge(
       reject(new Error("Failed to load image for bleed"));
     };
 
-    img.onload = () => {
+    // Canvas calls throw when the browser can't back a canvas that size
+    // (out of memory, or Firefox's "could not create basic draw target").
+    // An exception thrown in an onload handler would escape as a global
+    // error and leave this promise pending, so reject with it instead.
+    const settleOnThrow =
+      <T extends unknown[]>(handler: (...args: T) => void) =>
+      (...args: T) => {
+        try {
+          handler(...args);
+        } catch (error) {
+          URL.revokeObjectURL(url);
+          reject(error instanceof Error ? error : new Error(String(error)));
+        }
+      };
+
+    img.onload = settleOnThrow(() => {
       const aspectRatio = img.width / img.height;
       // Calculate DPI from image dimensions and target size
       const dpi = calculateDpi(
@@ -383,7 +398,7 @@ export function addBleedEdge(
       const isMostlyBlack = blackCount / targetCardHeight > blackToleranceRatio;
 
       const scaledImg = new Image();
-      scaledImg.onload = () => {
+      scaledImg.onload = settleOnThrow(() => {
         ctx.drawImage(scaledImg, bleed, bleed);
 
         if (isMostlyBlack) {
@@ -603,14 +618,14 @@ export function addBleedEdge(
           URL.revokeObjectURL(url);
           resolve(blob ?? src);
         }, mimeType);
-      };
+      });
 
       scaledImg.onerror = () => {
         URL.revokeObjectURL(url);
         reject(new Error("Failed to load the scaled image for bleed"));
       };
       scaledImg.src = temp.toDataURL(mimeType);
-    };
+    });
 
     img.src = url;
   });
