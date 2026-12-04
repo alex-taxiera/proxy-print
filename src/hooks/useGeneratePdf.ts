@@ -20,6 +20,7 @@ import {
 import { selectActiveBasePdf, useSettingsStore } from "@/store/settingsStore";
 import { downloadBlob } from "@/utils/download-blob";
 import { invertHexColor } from "@/utils/invert-hex-color";
+import { isOutOfMemoryError } from "@/utils/is-out-of-memory-error";
 import {
   buildPdfManifest,
   PDF_MANIFEST_FILENAME,
@@ -148,7 +149,14 @@ export const useGeneratePdf = (
         liveWorkers.forEach((worker) => worker.terminate());
         liveWorkers.clear();
         finish();
-        reject(toError(error, "PDF generation failed"));
+        reject(
+          isOutOfMemoryError(error)
+            ? new PdfUserError(
+                "Your browser ran out of memory building this PDF. Lower Max DPI, turn on JPG conversion, or print fewer pages at once.",
+                { cause: error },
+              )
+            : toError(error, "PDF generation failed"),
+        );
       };
 
       // read settings
