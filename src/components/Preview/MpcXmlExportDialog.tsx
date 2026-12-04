@@ -37,12 +37,13 @@ export const MpcXmlExportDialog = ({ open, onOpenChange }: Props) => {
     }
   })();
 
-  const handleExport = () => {
+  const handleExport = async () => {
     if (!result || "error" in result) return;
-    downloadBlob(
+    const saved = await downloadBlob(
       new Blob([result.xml], { type: "text/xml" }),
       `${filename || "cards"}.xml`,
     );
+    if (!saved) return;
     toaster.create({
       type: "success",
       title: `Exported ${formatCount(result.exported, "card")} to MPCFill XML`,
@@ -99,7 +100,7 @@ export const MpcXmlExportDialog = ({ open, onOpenChange }: Props) => {
           </DialogActionTrigger>
           <Button
             disabled={!result || "error" in result || result.exported === 0}
-            onClick={handleExport}
+            onClick={() => void handleExport()}
           >
             Export
           </Button>

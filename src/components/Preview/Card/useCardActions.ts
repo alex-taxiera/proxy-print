@@ -84,7 +84,10 @@ const useDownloadZip = () => {
         toaster.remove(toastId);
         worker.terminate();
         setIsDownloading(false);
-        downloadBlob(data.blob, `print-my-proxy-download-${Date.now()}.zip`);
+        void downloadBlob(
+          data.blob,
+          `print-my-proxy-download-${Date.now()}.zip`,
+        );
       }
     };
 

@@ -40,7 +40,7 @@ export const ExportCutlineDxfDialog = ({ open, onOpenChange }: Props) => {
   const maxCornerRadius =
     Math.min(Number(settings.cardWidth), Number(settings.cardHeight)) / 2;
 
-  const handleExport = () => {
+  const handleExport = async () => {
     setIsExporting(true);
     try {
       const dxf = generateCutlineDxf({
@@ -49,7 +49,11 @@ export const ExportCutlineDxfDialog = ({ open, onOpenChange }: Props) => {
       });
 
       const blob = new Blob([dxf], { type: "application/dxf" });
-      downloadBlob(blob, `${settings.filename}-cutlines.dxf`);
+      const saved = await downloadBlob(
+        blob,
+        `${settings.filename}-cutlines.dxf`,
+      );
+      if (!saved) return;
 
       toaster.create({ type: "success", title: "DXF exported" });
       onOpenChange(false);
@@ -108,7 +112,7 @@ export const ExportCutlineDxfDialog = ({ open, onOpenChange }: Props) => {
               Cancel
             </Button>
           </DialogActionTrigger>
-          <Button onClick={handleExport} loading={isExporting}>
+          <Button onClick={() => void handleExport()} loading={isExporting}>
             Export
           </Button>
         </DialogFooter>

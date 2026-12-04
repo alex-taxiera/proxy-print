@@ -539,7 +539,8 @@ export const useGeneratePdf = (
         try {
           for await (const blob of pdfGenerator) {
             console.debug("saving pdf", blob);
-            downloadBlob(blob, pdfName);
+            // Wait for the write, so "done" means the file is on disk.
+            await downloadBlob(blob, pdfName);
           }
           console.debug("done!");
           Sentry.addBreadcrumb({
