@@ -32,6 +32,55 @@ export type UseScryfallCardsCollectionOptions = Omit<
   "mutationKey" | "mutationFn"
 >;
 
+type ScryfallCollectionResponse = {
+  not_found?: ScryfallCardsCollectionIdentifier[];
+  data?: ScryfallCard.Any[];
+};
+
+/**
+ * Look up a batch of identifiers (75 at most) and map each found one to its
+ * card. Scryfall returns found cards in request order, minus the misses.
+ */
+export const fetchScryfallCardsCollection = async (
+  identifiers: ScryfallCardsCollectionIdentifier[],
+) => {
+  const response = await scryfallClient.post(
+    `${SCRYFALL_API_URL}/cards/collection`,
+    { identifiers },
+  );
+  if (!response.ok) {
+    // Scryfall error bodies are { object: "error", details: "..." }.
+    const body = (await response.json().catch(() => null)) as {
+      details?: string;
+    } | null;
+    throw new Error(
+      `Scryfall couldn't look up the cards (${response.status})${
+        body?.details ? `: ${body.details}` : ""
+      }`,
+    );
+  }
+
+  const results = (await response.json()) as ScryfallCollectionResponse;
+  const notFound = results.not_found ?? [];
+  const data = results.data ?? [];
+
+  const map = new Map<ScryfallCardsCollectionIdentifier, ScryfallCard.Any>();
+  let resultIndex = 0;
+  for (let i = 0; i < identifiers.length; i++) {
+    // check if it was not found
+    const isFound = !notFound.some(
+      (item) => JSON.stringify(item) === JSON.stringify(identifiers[i]),
+    );
+
+    if (isFound && resultIndex < data.length) {
+      map.set(identifiers[i], data[resultIndex]);
+      resultIndex++;
+    }
+  }
+
+  return map;
+};
+
 export const useScryfallCardsCollection = (
   options?: UseScryfallCardsCollectionOptions,
 ) => {
@@ -42,33 +91,6 @@ export const useScryfallCardsCollection = (
   >({
     ...options,
     mutationKey: getScryfallCardsCollectionQueryKey(),
-    mutationFn: async (identifiers: ScryfallCardsCollectionIdentifier[]) => {
-      const results = (await scryfallClient
-        .post(`${SCRYFALL_API_URL}/cards/collection`, { identifiers })
-        .then((res) => res.json())) as {
-        not_found: ScryfallCardsCollectionIdentifier[];
-        data: ScryfallCard.Any[];
-      };
-
-      const map = new Map<
-        ScryfallCardsCollectionIdentifier,
-        ScryfallCard.Any
-      >();
-      let resultIndex = 0;
-      for (let i = 0; i < identifiers.length; i++) {
-        // check if it was not found
-        const isFound = !results.not_found.some(
-          (item) => JSON.stringify(item) === JSON.stringify(identifiers[i]),
-        );
-
-        if (isFound) {
-          const card = results.data[resultIndex];
-          map.set(identifiers[i], card);
-          resultIndex++;
-        }
-      }
-
-      return map;
-    },
+    mutationFn: fetchScryfallCardsCollection,
   });
 };
