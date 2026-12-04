@@ -117,7 +117,8 @@ export const PreviewActions = () => {
       progress: 0,
       phase: "Initializing",
     });
-    generatePdf();
+    // Failures are reported and toasted inside useGeneratePdf.
+    void generatePdf();
   };
 
   const { remove, isDownloading, downloadImages, pairedBackCount } =

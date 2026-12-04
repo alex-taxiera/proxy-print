@@ -3,6 +3,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import { PDFDocument } from "pdf-lib";
 import { useContext } from "react";
 
+import { toaster } from "@/components/ui/toaster";
+
 import {
   getIsLocalImage,
   Image as ImageType,
@@ -10,7 +12,11 @@ import {
   PossiblyEmptyImage,
   getIsEmptyImage,
 } from "@/context/ImagesContext";
-import { getQueryKeyForImage, ImageQueryData } from "@/queries/images";
+import {
+  getQueryDataForImage,
+  getQueryKeyForImage,
+  ImageQueryData,
+} from "@/queries/images";
 import { selectActiveBasePdf, useSettingsStore } from "@/store/settingsStore";
 import { downloadBlob } from "@/utils/download-blob";
 import { invertHexColor } from "@/utils/invert-hex-color";
@@ -32,6 +38,27 @@ const doTimeout = (fn: () => void, timeout?: number) => {
     setTimeout(fn, timeout);
   }
 };
+
+/**
+ * A failure the user can fix themselves (a layout that doesn't fit, say).
+ * It is shown to them but not reported to Sentry.
+ */
+export class PdfUserError extends Error {
+  name = "PdfUserError";
+}
+
+const toError = (error: unknown, fallback: string): Error =>
+  error instanceof Error
+    ? error
+    : new Error(typeof error === "string" && error ? error : fallback, {
+        cause: error,
+      });
+
+const getImageName = (image: ImageType) =>
+  "name" in image ? image.name : image.file.name;
+
+/** Positions can land a hair below zero from sub-pixel layout. */
+const POSITION_EPSILON = 0.01;
 
 /**
  * Embed the layout manifest for pages [start, end) so re-importing this PDF
@@ -59,15 +86,16 @@ async function attachManifest(
 
 async function* mergePDFsBlobs(blobs: Blob[], manifest: PdfManifest) {
   let mergedPdf = await PDFDocument.create();
-  // split the blobs into chunks of 2GB -- this is the limit in Chrome
-  const maxPdfSize = 2 * 1024 * 1024 * 1024;
+  // Split the output into chunks. Chrome caps a Blob at 2GB, and pdf-lib's
+  // save() needs headroom beyond the page bytes, so stay well under that.
+  const maxPdfSize = 1024 * 1024 * 1024;
   let pdfSize = 0;
   // Each blob is one generated page; track which pages are in this chunk.
   let chunkStart = 0;
 
   for (let i = 0; i < blobs.length; i++) {
     const blob = blobs[i];
-    if (pdfSize + blob.size > maxPdfSize) {
+    if (pdfSize > 0 && pdfSize + blob.size > maxPdfSize) {
       console.debug("pdf is too large, saving the current pdf");
       await attachManifest(mergedPdf, manifest, chunkStart, i);
       const mergedBytes = await mergedPdf.save();
@@ -98,27 +126,30 @@ export const useGeneratePdf = (
   const activeBasePdf = useSettingsStore(selectActiveBasePdf);
   const basePdfBytes = activeBasePdf?.bytes ?? null;
   const basePdfPageCount = activeBasePdf?.pageCount ?? 1;
-  const { images, sortedSlots, setIsRendering } = useContext(ImagesContext);
+  const { sortedSlots, setIsRendering } = useContext(ImagesContext);
   const defaultCardBack = useSettingsStore((s) => s.defaultCardBack);
   const { pages, cardsPerPage } = usePreviewData();
   const cardPositionMeta = useCardPositionMeta();
 
-  const generatePdf = async () => {
-    return new Promise((resolve, reject) => {
-      const referencePage = contentRef.current?.querySelector<HTMLElement>(
-        ".page",
-      ) as HTMLElement;
-      const referencePageRect = referencePage.getBoundingClientRect();
-      const referenceCards = Array.from(
-        referencePage.querySelectorAll<HTMLElement>(".card"),
-      );
-      const referenceImageContainer = referenceCards[0].querySelector(
-        ".image-container",
-      ) as HTMLElement;
-      const imageContainerRect =
-        referenceImageContainer.getBoundingClientRect();
-      const containerWidth = imageContainerRect.width;
-      const containerHeight = imageContainerRect.height;
+  const generatePdf = () =>
+    new Promise<void>((resolve, reject) => {
+      const liveWorkers = new Set<Worker>();
+
+      // Settle exactly once, and always leave the UI usable.
+      let settled = false;
+      const finish = () => {
+        console.timeEnd("save");
+        setIsRendering(false);
+        progressEvents.emit("complete");
+      };
+      const fail = (error: unknown) => {
+        if (settled) return;
+        settled = true;
+        liveWorkers.forEach((worker) => worker.terminate());
+        liveWorkers.clear();
+        finish();
+        reject(toError(error, "PDF generation failed"));
+      };
 
       // read settings
       const pageHeight = Number(settings.pageHeight);
@@ -140,6 +171,59 @@ export const useGeneratePdf = (
       const convertToJpg = settings.convertToJpg;
       const jpgQuality = Number(settings.jpgQuality);
 
+      // Measure the hidden reference page once, up front. Generation takes a
+      // while, and the preview's zoom, scroll and current page all move this
+      // page; measuring card by card would mix a stale page rect with fresh
+      // card rects and misplace cards.
+      const referencePage =
+        contentRef.current?.querySelector<HTMLElement>(".page");
+      const referenceCards = referencePage
+        ? Array.from(referencePage.querySelectorAll<HTMLElement>(".card"))
+        : [];
+      const referenceImageContainer =
+        referenceCards[0]?.querySelector<HTMLElement>(".image-container");
+      if (!referencePage || !referenceImageContainer) {
+        fail(
+          new PdfUserError(
+            "The print preview isn't ready yet. Wait a moment and try again.",
+          ),
+        );
+        return;
+      }
+
+      const referencePageRect = referencePage.getBoundingClientRect();
+      const imageContainerRect =
+        referenceImageContainer.getBoundingClientRect();
+      const containerWidth = imageContainerRect.width;
+      const containerHeight = imageContainerRect.height;
+
+      const scaleX = pageWidth / referencePageRect.width;
+      const scaleY = pageHeight / referencePageRect.height;
+      const pdfGuideBorderWidth = guideBorderWidth * scaleX;
+
+      // Card positions in page units, relative to the page's top-left corner.
+      const cardOffsets = referenceCards.map((card) => {
+        const cardRect = card.getBoundingClientRect();
+        return {
+          pdfX: (cardRect.left - referencePageRect.left) * scaleX,
+          pdfY: (cardRect.top - referencePageRect.top) * scaleY,
+        };
+      });
+
+      if (
+        cardOffsets.some(
+          ({ pdfX, pdfY }) =>
+            pdfX < -POSITION_EPSILON || pdfY < -POSITION_EPSILON,
+        )
+      ) {
+        fail(
+          new PdfUserError(
+            "The cards don't fit on the page. Reduce the bleed, the gaps between cards, or the number of rows or columns.",
+          ),
+        );
+        return;
+      }
+
       // Compute crop fractions analytically in mm-space.
       // The <img> has CSS width = imgWidthMm, height = auto (natural aspect ratio).
       // So rendered img height in px = imgWidth_px × (naturalH_px / naturalW_px).
@@ -152,17 +236,29 @@ export const useGeneratePdf = (
       const imageContainerBufferMm = guideBorderWidth;
       const imgWidthMm = cardWidth + imageZoomMm;
 
+      // Build per-page image assignments; each entry carries the full image object
+      const assignments: PossiblyEmptyImage[][] = pages.map((page) =>
+        page.items.map((item) => item.image),
+      );
+
       let progress = 0;
-      const totalProgressAmount = images.length * 2; // 1 for processing 1 for adding to pdf
+      // Every slot, empty or not, is counted once when processed and once
+      // when the worker has added it to its page.
+      const totalProgressAmount =
+        assignments.reduce((total, cards) => total + cards.length, 0) * 2;
       const numberOfPages = pages.length;
       const maxWorkers = Math.min(Math.floor(numberOfPages / 2) || 1, 34);
       const cardsDone = new Map<number, number>();
       const pdfPages = new Map<number, Blob>();
 
-      // Build per-page image assignments; each entry carries the full image object
-      const assignments: PossiblyEmptyImage[][] = pages.map((page) =>
-        page.items.map((item) => item.image),
-      );
+      const loadImageData = async (image: ImageType) => {
+        const queryKey = getQueryKeyForImage(image);
+        return (
+          queryClient.getQueryData<ImageQueryData>(queryKey) ??
+          // Not loaded yet, or its download failed earlier: try once more.
+          (await queryClient.fetchQuery(getQueryDataForImage(image, settings)))
+        );
+      };
 
       const processCard = async ({
         image,
@@ -185,23 +281,17 @@ export const useGeneratePdf = (
           ? undefined
           : image;
         console.debug(`Card (rel ${relativeIndex}) processing`);
-        const referenceCard = referenceCards[relativeIndex];
-        const cardRect = referenceCard.getBoundingClientRect();
-
-        const scaleX = pageWidth / referencePageRect.width;
-        const scaleY = pageHeight / referencePageRect.height;
-        const pdfGuideBorderWidth = guideBorderWidth * scaleX;
-
-        const cardX = cardRect.left - referencePageRect.left;
-        const cardY = cardRect.top - referencePageRect.top;
-        const pdfX = cardX * scaleX;
-        const pdfY = cardY * scaleY;
+        const cardOffset = cardOffsets[relativeIndex];
+        if (!cardOffset) {
+          throw new Error(
+            `No measured position for card ${relativeIndex} of ${cardOffsets.length}`,
+          );
+        }
+        const { pdfX, pdfY } = cardOffset;
 
         let imageDataUrl = null;
         const downloadableImageData = typedImage
-          ? queryClient.getQueryData<ImageQueryData>(
-              getQueryKeyForImage(typedImage),
-            )
+          ? await loadImageData(typedImage)
           : undefined;
 
         const rawMimeType = convertToJpg
@@ -217,27 +307,21 @@ export const useGeneratePdf = (
 
         const imgQuality = convertToJpg ? jpgQuality : 1;
 
-        if (typedImage) {
+        if (typedImage && downloadableImageData) {
+          const imageSrc = URL.createObjectURL(downloadableImageData.data);
+
+          // Create a new image element to get natural dimensions
+          const tempImg = new Image();
+
           try {
-            // Get the image source URL (could be blob URL or data URL)
-            const imageSrc = URL.createObjectURL(downloadableImageData!.data);
-
-            // Create a new image element to get natural dimensions
-            const tempImg = new Image();
-
-            // Wait for the image to load
-            await new Promise((resolve, reject) => {
-              tempImg.onload = resolve;
-              tempImg.onerror = (event, source, lineno, colno, error) => {
-                console.debug("Image load error:", {
-                  imageSrc,
-                  event,
-                  source,
-                  lineno,
-                  colno,
-                  error,
-                });
-                reject(error ?? new Error("Image load error"));
+            await new Promise<void>((resolve, reject) => {
+              tempImg.onload = () => resolve();
+              tempImg.onerror = () => {
+                reject(
+                  new Error(
+                    `Couldn't read the image for "${getImageName(typedImage)}". Try removing and re-adding that card.`,
+                  ),
+                );
               };
               tempImg.src = imageSrc;
             });
@@ -300,16 +384,13 @@ export const useGeneratePdf = (
               cropCanvas.width = 0;
               cropCanvas.height = 0;
               cropCtx.clearRect(0, 0, 0, 0);
-              URL.revokeObjectURL(imageSrc);
             }
-
+          } finally {
+            URL.revokeObjectURL(imageSrc);
             // Clear tempImg reference to help GC
             tempImg.onload = null;
             tempImg.onerror = null;
             tempImg.src = "";
-          } catch (error) {
-            console.error("Error processing image for PDF:", error);
-            reject(error instanceof Error ? error : new Error(String(error)));
           }
         }
 
@@ -366,6 +447,7 @@ export const useGeneratePdf = (
         showGuides?: boolean,
         effectiveBleedEdgeWidth: number = bleedEdgeWidth,
       ) => {
+        if (settled) return;
         const [image, worker] = data;
 
         progressEvents.emit("progress", {
@@ -380,6 +462,7 @@ export const useGeneratePdf = (
           effectiveBleedEdgeWidth,
         })
           .then((card) => {
+            if (settled) return;
             progressEvents.emit("progress", {
               progress: progress,
               totalProgressAmount,
@@ -418,9 +501,9 @@ export const useGeneratePdf = (
               );
             }
           })
-          .catch((error) => {
-            reject(error as Error);
+          .catch((error: unknown) => {
             console.error("Error processing card:", error);
+            fail(error);
           });
       };
 
@@ -456,23 +539,23 @@ export const useGeneratePdf = (
             message: "PDF generation complete",
             level: "info",
           });
-          console.timeEnd("save");
-          setIsRendering(false);
-          progressEvents.emit("complete");
-          resolve(void 0);
+          if (settled) return;
+          settled = true;
+          finish();
+          resolve();
         } catch (error) {
           console.error("Error merging PDFs", error);
-          reject(error instanceof Error ? error : new Error(String(error)));
-          console.timeEnd("save");
-          setIsRendering(false);
-          progressEvents.emit("complete");
+          fail(error);
         }
       };
 
       const startWorker = () => {
+        if (settled) return;
         const cards = assignments.shift()!;
+        const cardCount = cards.length;
         const workerIndex = numberOfPages - assignments.length;
         const worker = new PdfWorker({ name: `PDF Worker ${workerIndex}` });
+        liveWorkers.add(worker);
 
         // set up handlers
         worker.onmessage = (
@@ -485,6 +568,7 @@ export const useGeneratePdf = (
             event?: string;
           }>,
         ) => {
+          if (settled) return;
           switch (e.data.type) {
             case "cardProcessed": {
               progress++;
@@ -493,7 +577,7 @@ export const useGeneratePdf = (
               console.debug(
                 `PDF Worker ${workerIndex}: card ${cardsDone.get(
                   workerIndex,
-                )} of ${cardsPerPage} processed`,
+                )} of ${cardCount} processed`,
               );
 
               progressEvents.emit("progress", {
@@ -502,7 +586,7 @@ export const useGeneratePdf = (
                 phase: "Building PDF",
               });
 
-              const done = cardsDone.get(workerIndex) === cardsPerPage;
+              const done = cardsDone.get(workerIndex) === cardCount;
               if (done) {
                 worker.postMessage({
                   type: "save",
@@ -517,11 +601,16 @@ export const useGeneratePdf = (
                 }`,
               );
               worker.terminate();
+              liveWorkers.delete(worker);
+              if (!e.data.blob) {
+                fail(new Error(`PDF Worker ${workerIndex} returned no page`));
+                break;
+              }
               if (assignments.length > 0) {
                 startWorker();
               }
               // cleanup worker and start any sleeping workers
-              pdfPages.set(workerIndex, e.data.blob!);
+              pdfPages.set(workerIndex, e.data.blob);
 
               if (pdfPages.size === numberOfPages) {
                 // done, moving to save logic
@@ -542,24 +631,26 @@ export const useGeneratePdf = (
               break;
             }
             case "error":
-              reject(
+              fail(
                 new Error(`PDF error during ${e.data.event}: ${e.data.error}`, {
                   cause: e.data.errorStack,
                 }),
               );
-              console.timeEnd("save");
-              setIsRendering(false);
-              progressEvents.emit("complete");
               break;
           }
         };
 
         worker.onerror = (e) => {
-          console.error("Worker error:", e.error);
-          reject(e.error as Error);
-          console.timeEnd("save");
-          setIsRendering(false);
-          progressEvents.emit("complete");
+          console.error("Worker error:", e.error ?? e.message);
+          // A worker ErrorEvent often carries no error object (a failed
+          // module load, say), so never reject with that undefined.
+          fail(
+            e.error instanceof Error
+              ? e.error
+              : new Error(
+                  `PDF Worker ${workerIndex} crashed: ${e.message || "unknown error"}`,
+                ),
+          );
         };
 
         // start the worker
@@ -604,14 +695,17 @@ export const useGeneratePdf = (
         phase: "Building PDF",
       });
 
-      for (let i = 0; i < maxWorkers; i++) {
-        startWorker();
+      try {
+        for (let i = 0; i < maxWorkers; i++) {
+          startWorker();
+        }
+      } catch (error) {
+        fail(error);
       }
     });
-  };
 
-  return () => {
-    void Sentry.startSpan(
+  return () =>
+    Sentry.startSpan(
       {
         name: "generatePdf",
         op: "pdf.generate",
@@ -621,6 +715,16 @@ export const useGeneratePdf = (
         },
       },
       generatePdf,
-    );
-  };
+    ).catch((error: unknown) => {
+      const isUserError = error instanceof PdfUserError;
+      if (!isUserError) {
+        Sentry.captureException(error);
+      }
+      toaster.create({
+        type: "error",
+        title: "Couldn't generate the PDF",
+        description:
+          error instanceof Error ? error.message : "Something went wrong.",
+      });
+    });
 };
