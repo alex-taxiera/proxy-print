@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 
 import { installExternalLinkHandler } from "@/desktop/open-external";
 import { windowFrame } from "@/desktop/window";
+import { isDndKitPointerCaptureError } from "@/utils/sentry-filters";
 
 import App from "./App.tsx";
 
@@ -66,6 +67,7 @@ Sentry.init({
     /^moz-extension:\/\//,
     /^safari-(web-)?extension:\/\//,
   ],
+  beforeSend: (event) => (isDndKitPointerCaptureError(event) ? null : event),
 });
 
 console.debug(`Sentry environment: ${SENTRY_ENV}`);
