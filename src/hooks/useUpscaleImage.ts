@@ -4,6 +4,7 @@ import { useEffect } from "react";
 import Module from "@/asm/imghelper.js";
 import { useUpscaleQueueManager } from "@/context/UpscaleQueueManager";
 import { CustomImage } from "@/image";
+import { shouldUpscale } from "@/utils/upscale-limits";
 import { UpscaleMethod } from "@/utils/upscale-methods";
 import { detectBestUpscaleBackend } from "@/utils/upscale-support";
 import type { ResampleWorkerResponse } from "@/workers/resample-worker";
@@ -267,6 +268,18 @@ export function useUpscaleImage() {
     method: UpscaleMethod,
     id?: string,
   ): Promise<Blob> => {
+    // Large images are already print resolution, and 4× of them runs
+    // browsers out of memory; keep them as they are.
+    const bitmap = await createImageBitmap(src);
+    const { width, height } = bitmap;
+    bitmap.close();
+    if (!shouldUpscale(width, height)) {
+      console.debug(
+        `Skipping upscale of a ${width}×${height} image; it is large enough already`,
+      );
+      return src;
+    }
+
     const itemId =
       id || `upscale-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
     const manager = {
