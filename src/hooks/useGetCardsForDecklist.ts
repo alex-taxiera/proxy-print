@@ -1,5 +1,8 @@
 import { ScryfallCard } from "@scryfall/api-types";
+import * as Sentry from "@sentry/react";
 import { nanoid } from "nanoid";
+
+import { toaster } from "@/components/ui/toaster";
 
 import { DownloadableImage, ScryfallImageData } from "@/context/ImagesContext";
 import { scryfallClient } from "@/queries/scryfallClient";
@@ -269,4 +272,24 @@ export const useGetCardsForDecklist = () => {
 
     return { items, slotItems, errors };
   };
+};
+
+/** Tell the user a decklist import failed, reporting anything but outages. */
+export const showDecklistImportError = (error: unknown) => {
+  console.error("Decklist import failed", error);
+  // fetch rejects with a TypeError when Scryfall can't be reached; that's
+  // the user's connection or Scryfall's uptime, not a bug to report.
+  const isNetworkError = error instanceof TypeError;
+  if (!isNetworkError) {
+    Sentry.captureException(error);
+  }
+  toaster.create({
+    type: "error",
+    title: "Couldn't import the decklist",
+    description: isNetworkError
+      ? "Scryfall couldn't be reached. Check your connection and try again."
+      : error instanceof Error
+        ? error.message
+        : "Something went wrong. Try again.",
+  });
 };

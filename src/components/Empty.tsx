@@ -12,7 +12,10 @@ import { useContext } from "react";
 import { Field, FieldLabel } from "@/components/ui/field";
 
 import { ImagesContext } from "@/context/ImagesContext";
-import { useGetCardsForDecklist } from "@/hooks/useGetCardsForDecklist";
+import {
+  showDecklistImportError,
+  useGetCardsForDecklist,
+} from "@/hooks/useGetCardsForDecklist";
 import { getScryfallCardsCollectionQueryKey } from "@/queries/useScryfallCardsCollection";
 
 import { DefaultImportLanguageSetting } from "./DefaultImportLanguageSetting";
@@ -34,7 +37,13 @@ export const Empty = () => {
     const decklist = formData.get("decklist") as string;
 
     if (decklist) {
-      const result = await getCardsForDecklist(decklist);
+      let result;
+      try {
+        result = await getCardsForDecklist(decklist);
+      } catch (error) {
+        showDecklistImportError(error);
+        return;
+      }
 
       if (result.slotItems.length > 0) {
         onAddSlots(result.slotItems, undefined, { upscaleCached: true });
