@@ -99,9 +99,19 @@ const buildGoogleImageQueryFn =
   (uri: string): QueryFunction<GoogleImageQueryData> =>
   async ({ signal }) => {
     const response = await fetch(uri, { signal });
-    const data = await response.blob();
+    if (!response.ok) {
+      throw new Error(`Image download failed (${response.status}): ${uri}`);
+    }
 
-    const mimeType = response.headers.get("content-type") || "image/jpeg";
+    const contentType = response.headers.get("content-type");
+    // Image queries never go stale, so caching an error page here would
+    // leave a broken card that no retry can fix.
+    if (contentType && !contentType.startsWith("image/")) {
+      throw new Error(`Image download returned ${contentType}: ${uri}`);
+    }
+
+    const data = await response.blob();
+    const mimeType = contentType || "image/jpeg";
 
     return { data, mimeType };
   };

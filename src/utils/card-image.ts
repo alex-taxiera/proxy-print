@@ -1,4 +1,10 @@
-import { addBleedEdge, BLEED_MM, calculateDpi, needsBleed } from "./add-bleed";
+import {
+  addBleedEdge,
+  BLEED_MM,
+  calculateDpi,
+  isUsableCardSize,
+  needsBleed,
+} from "./add-bleed";
 import { darkenEdgePixels, getEdgeBandPx } from "./darken-edges";
 
 /**
@@ -12,6 +18,8 @@ export async function darkenEdges(
   targetWidthMm: number,
   targetHeightMm: number,
 ): Promise<Blob> {
+  if (!isUsableCardSize(targetWidthMm, targetHeightMm)) return src;
+
   const bitmap = await createImageBitmap(src);
   const { width, height } = bitmap;
 

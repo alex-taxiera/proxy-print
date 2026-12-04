@@ -8,6 +8,16 @@ import {
 export const BLEED_MM = 3;
 
 /**
+ * Card sizes come straight from form inputs, so an empty field arrives as 0.
+ * The DPI math divides by them, which turns every canvas size into Infinity.
+ */
+export const isUsableCardSize = (widthMm: number, heightMm: number) =>
+  Number.isFinite(widthMm) &&
+  Number.isFinite(heightMm) &&
+  widthMm > 0 &&
+  heightMm > 0;
+
+/**
  * Calculates DPI from image dimensions and target physical size
  * @param imageWidth - Width of the image in pixels
  * @param imageHeight - Height of the image in pixels
@@ -49,6 +59,13 @@ export function needsBleed(
   targetWidthMm: number,
   targetHeightMm: number,
 ): boolean {
+  if (
+    !isUsableCardSize(targetWidthMm, targetHeightMm) ||
+    !(imageWidth > 0 && imageHeight > 0)
+  ) {
+    return false;
+  }
+
   // Calculate DPI from image dimensions and target size
   const dpi = calculateDpi(
     imageWidth,
@@ -132,10 +149,19 @@ export function addBleedEdge(
   targetHeightMm: number,
   { darkenEdges = false }: AddBleedEdgeOptions = {},
 ): Promise<Blob> {
+  if (!isUsableCardSize(targetWidthMm, targetHeightMm)) {
+    return Promise.resolve(src);
+  }
+
   const url = URL.createObjectURL(src);
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     const img = new Image();
     img.crossOrigin = "anonymous";
+
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error("Failed to load image for bleed"));
+    };
 
     img.onload = () => {
       const aspectRatio = img.width / img.height;
@@ -186,7 +212,8 @@ export function addBleedEdge(
       // Scale corner size and sample inset based on DPI (base size at 300 DPI)
       const baseDpi = 300;
       const dpiScale = dpi / baseDpi;
-      const cornerSize = Math.round(30 * dpiScale);
+      // getImageData throws on a zero-sized rect, which very low DPI rounds to.
+      const cornerSize = Math.max(1, Math.round(30 * dpiScale));
       const sampleInset = Math.round(10 * dpiScale);
 
       const averageColor = (
@@ -578,6 +605,10 @@ export function addBleedEdge(
         }, mimeType);
       };
 
+      scaledImg.onerror = () => {
+        URL.revokeObjectURL(url);
+        reject(new Error("Failed to load the scaled image for bleed"));
+      };
       scaledImg.src = temp.toDataURL(mimeType);
     };
 

@@ -2,6 +2,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import { nanoid } from "nanoid";
 import { ComponentProps, useEffect, useMemo, useState } from "react";
 
+import { toaster } from "@/components/ui/toaster";
+
 import {
   confirmDiscardChanges,
   guardWindowClose,
@@ -612,16 +614,29 @@ export const ImagesProvider = (
       back: slot.back,
     }));
     const sizes = new Map<string, number>();
-    for (const slot of currentSlots) {
-      for (const image of [slot.front, slot.back]) {
-        if (!image) continue;
-        const queryKey = getQueryKeyForImageData(image);
-        const cached = queryClient.getQueryData<ImageQueryData>(queryKey);
-        if (cached) {
-          await persistImageQueryData(queryKey, cached);
-          sizes.set(JSON.stringify(queryKey), cached.data.size);
+    try {
+      for (const slot of currentSlots) {
+        for (const image of [slot.front, slot.back]) {
+          if (!image) continue;
+          const queryKey = getQueryKeyForImageData(image);
+          const cached = queryClient.getQueryData<ImageQueryData>(queryKey);
+          if (cached) {
+            await persistImageQueryData(queryKey, cached);
+            sizes.set(JSON.stringify(queryKey), cached.data.size);
+          }
         }
       }
+    } catch (error) {
+      // IndexedDB refuses writes when the disk or the site's quota is full,
+      // or when the browser has lost its blob files.
+      console.error("Couldn't store the project's images", error);
+      toaster.create({
+        type: "error",
+        title: "Couldn't save the project",
+        description:
+          "Your browser refused to store its images. Free up disk space or remove other saved projects, then try again.",
+      });
+      return;
     }
     setSavedCacheSizes(sizes);
     storeSaveProject(name, projectSlots);
@@ -652,6 +667,13 @@ export const ImagesProvider = (
       onClear();
       onAddSlots(project.slots);
       storeSetActiveProjectName(name);
+    } catch (error) {
+      console.error("Couldn't load the project", error);
+      toaster.create({
+        type: "error",
+        title: "Couldn't load the project",
+        description: error instanceof Error ? error.message : String(error),
+      });
     } finally {
       setIsLoadingProject(false);
     }
