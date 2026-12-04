@@ -28,6 +28,23 @@ import { useSettingsStore } from "@/store/settingsStore";
 import { needsBleedFromFile } from "@/utils/add-bleed";
 import { renderCardImage } from "@/utils/card-image";
 
+/**
+ * Wait for every image, keeping the ones that re-rendered. One image the
+ * browser can't decode (or whose stored file is gone) keeps its old render
+ * instead of failing the whole card size change.
+ */
+const settledValues = async <T>(promises: Promise<T>[]): Promise<T[]> => {
+  const results = await Promise.allSettled(promises);
+  return results.flatMap((result) => {
+    if (result.status === "fulfilled") return [result.value];
+    console.warn(
+      "Couldn't re-render an image for the new card size",
+      result.reason,
+    );
+    return [];
+  });
+};
+
 const useHandleBleedEdgeForCardSizeChange = () => {
   const queryClient = useQueryClient();
 
@@ -39,11 +56,14 @@ const useHandleBleedEdgeForCardSizeChange = () => {
 
     const cardWidth = Number(settings.cardWidth);
     const cardHeight = Number(settings.cardHeight);
+    // Mid-edit values (an emptied field is 0) would render every card at a
+    // meaningless size; wait for a real one.
+    if (!(cardWidth > 0 && cardHeight > 0)) return;
 
     // Imported cards (see src/utils/transfer) are stored without an
     // `original`, since only the final rendered image is bundled — skip
     // those rather than crashing on a missing original.
-    const nextScryfallData = await Promise.all(
+    const nextScryfallData = await settledValues(
       scryfallQueries
         .filter(([, old]) => old && "original" in old)
         .map(async ([key, old]) => {
@@ -78,7 +98,7 @@ const useHandleBleedEdgeForCardSizeChange = () => {
       queryKey: localImagesQueryKey(),
     });
 
-    const nextLocalData = await Promise.all(
+    const nextLocalData = await settledValues(
       localQueries
         .filter(([, old]) => old && "original" in old)
         .map(async ([key, old]) => {

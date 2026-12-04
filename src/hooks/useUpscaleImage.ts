@@ -80,9 +80,13 @@ export function useUpscaleImage() {
       const start = Date.now();
 
       // Convert blob to CustomImage
-      const input = await new Promise<CustomImage>((resolve) => {
+      const input = await new Promise<CustomImage>((resolve, reject) => {
         const url = URL.createObjectURL(src);
         const img = new Image();
+        img.onerror = () => {
+          URL.revokeObjectURL(url);
+          reject(new Error("Failed to load image for upscaling"));
+        };
         img.src = url;
         img.onload = () => {
           const canvas = document.createElement("canvas");
@@ -90,7 +94,9 @@ export function useUpscaleImage() {
           canvas.height = img.height;
           const ctx = canvas.getContext("2d");
           if (!ctx) {
-            throw new Error("Failed to get 2D context");
+            URL.revokeObjectURL(url);
+            reject(new Error("Failed to get 2D context"));
+            return;
           }
           ctx.drawImage(img, 0, 0);
           const imageData = ctx.getImageData(0, 0, img.width, img.height);
@@ -119,11 +125,12 @@ export function useUpscaleImage() {
       }
 
       // Detect the best available backend (webgpu preferred, fallback to webgl)
+      // The anime model needs a GPU backend. Without one, still upscale,
+      // with the CPU resampler, rather than failing the card.
       const backend = await detectBestUpscaleBackend();
       if (!backend) {
-        throw new Error(
-          "Neither WebGL nor WebGPU is supported in your browser.",
-        );
+        console.warn("No WebGL or WebGPU; upscaling with lanczos instead");
+        return resampleUpscale(src, "lanczos");
       }
 
       // Process image with worker
@@ -142,6 +149,13 @@ export function useUpscaleImage() {
 
           if (alertmsg) {
             workerInstance.terminate();
+            // Detection can pass while the worker still can't get a context
+            // (a blocklisted GPU, say); fall back as above.
+            if (/webgl|webgpu/i.test(alertmsg)) {
+              console.warn(`${alertmsg} Upscaling with lanczos instead`);
+              resolve(resampleUpscale(src, "lanczos"));
+              return;
+            }
             reject(new Error(alertmsg));
             return;
           }

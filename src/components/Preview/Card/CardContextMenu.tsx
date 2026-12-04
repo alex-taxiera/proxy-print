@@ -222,24 +222,29 @@ export const CardContextMenu = ({
   const onUpscaleClick = async (method: UpscaleMethod) => {
     if (queryData && "original" in queryData && !queryData.isUpscaled) {
       setProcessing(true);
-      const upscaledOriginal = await upscaleImage(queryData.original, method);
-      const data = await renderCardImage(
-        upscaledOriginal,
-        queryData.mimeType,
-        Number(settings.cardWidth),
-        Number(settings.cardHeight),
-        queryData,
-      );
-      queryClient.setQueryData<ImageQueryData>(
-        getQueryKeyForImage(image),
-        () => ({
-          ...queryData,
-          data,
+      try {
+        const upscaledOriginal = await upscaleImage(queryData.original, method);
+        const data = await renderCardImage(
           upscaledOriginal,
-          isUpscaled: true,
-          upscaleMethod: method,
-        }),
-      );
+          queryData.mimeType,
+          Number(settings.cardWidth),
+          Number(settings.cardHeight),
+          queryData,
+        );
+        queryClient.setQueryData<ImageQueryData>(
+          getQueryKeyForImage(image),
+          () => ({
+            ...queryData,
+            data,
+            upscaledOriginal,
+            isUpscaled: true,
+            upscaleMethod: method,
+          }),
+        );
+      } catch (error) {
+        setProcessing(false);
+        console.error("Upscale failed for image", image.uuid, error);
+      }
     }
   };
 
