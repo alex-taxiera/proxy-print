@@ -111,7 +111,7 @@ export function useTransfer() {
       presetInputs.length === 1
         ? `print-my-proxy-preset-${presetInputs[0].name}.zip`
         : `print-my-proxy-presets.zip`;
-    downloadBlob(blob, fileName);
+    await downloadBlob(blob, fileName);
   };
 
   const exportProjects = async (names: string[], includeSettings: boolean) => {
@@ -161,7 +161,7 @@ export function useTransfer() {
       projectInputs.length === 1
         ? `print-my-proxy-project-${projectInputs[0].name}.zip`
         : `print-my-proxy-projects.zip`;
-    downloadBlob(blob, fileName);
+    await downloadBlob(blob, fileName);
   };
 
   const prepareImport = async (file: File): Promise<ImportPreview> => {
