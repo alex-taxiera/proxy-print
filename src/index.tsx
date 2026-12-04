@@ -50,6 +50,22 @@ Sentry.init({
   ],
 
   environment: SENTRY_ENV,
+
+  // Errors from code the app doesn't own: browser extensions and the
+  // in-app browsers of other apps. None of them can be fixed here.
+  ignoreErrors: [
+    // Crypto wallet extensions poking at window.ethereum
+    "window.ethereum",
+    // Extensions messaging a tab that has gone away
+    "Invalid call to runtime.sendMessage(). Tab not found.",
+    // Android WebView bridge torn down while the page still calls it
+    "Java object is gone",
+  ],
+  denyUrls: [
+    /^chrome-extension:\/\//,
+    /^moz-extension:\/\//,
+    /^safari-(web-)?extension:\/\//,
+  ],
 });
 
 console.debug(`Sentry environment: ${SENTRY_ENV}`);
