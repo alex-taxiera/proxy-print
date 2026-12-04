@@ -228,7 +228,7 @@ const PdfImportBody = ({
         <DialogBody asChild>
           <VStack gap="4" alignItems="stretch" marginTop="2">
             <Text>
-              Made with proxy-print, so the layout is restored exactly:{" "}
+              Made with Print My Proxy, so the layout is restored exactly:{" "}
               {formatCount(restored.slots.length, "card")}
               {withBacks > 0 ? `, ${withBacks} with backs` : ""}.
             </Text>

@@ -80,7 +80,7 @@ async function attachManifest(
     PDF_MANIFEST_FILENAME,
     {
       mimeType: "application/json",
-      description: "proxy-print layout, used to re-import this PDF",
+      description: "Print My Proxy layout, used to re-import this PDF",
     },
   );
 }
