@@ -4,7 +4,11 @@ import { createRoot } from "react-dom/client";
 
 import { installExternalLinkHandler } from "@/desktop/open-external";
 import { windowFrame } from "@/desktop/window";
-import { isDndKitPointerCaptureError } from "@/utils/sentry-filters";
+import {
+  isDndKitPointerCaptureError,
+  isInjectedPageScriptError,
+} from "@/utils/sentry-filters";
+import { installTranslationDomGuard } from "@/utils/translation-dom-guard";
 
 import App from "./App.tsx";
 
@@ -67,7 +71,11 @@ Sentry.init({
     /^moz-extension:\/\//,
     /^safari-(web-)?extension:\/\//,
   ],
-  beforeSend: (event) => (isDndKitPointerCaptureError(event) ? null : event),
+  beforeSend: (event) =>
+    isDndKitPointerCaptureError(event) ||
+    isInjectedPageScriptError(event, window.location.href)
+      ? null
+      : event,
 });
 
 console.debug(`Sentry environment: ${SENTRY_ENV}`);
@@ -79,6 +87,9 @@ if (frame !== "browser") {
   document.documentElement.dataset.windowFrame = frame;
   installExternalLinkHandler();
 }
+
+// Before React touches the DOM, so translated pages can't crash a render.
+installTranslationDomGuard();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

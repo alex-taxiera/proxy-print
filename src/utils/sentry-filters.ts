@@ -20,3 +20,28 @@ export const isDndKitPointerCaptureError = (event: ErrorEvent) =>
       frames.some((frame) => frame.function === "setPointerCapture");
     return fromDndKitStart && isPointerCapture;
   });
+
+const withoutQueryOrHash = (url: string) => url.split(/[?#]/)[0];
+
+/**
+ * The app ships no inline scripts (index.html only loads the bundle), so a
+ * stack whose every frame is the page document itself comes from code the
+ * browser injected, such as Chrome for iOS's own page scripts.
+ */
+export const isInjectedPageScriptError = (
+  event: ErrorEvent,
+  pageUrl: string,
+) => {
+  const page = withoutQueryOrHash(pageUrl);
+  const frames = (event.exception?.values ?? []).flatMap(
+    (exception) => exception.stacktrace?.frames ?? [],
+  );
+  return (
+    frames.length > 0 &&
+    frames.every(
+      (frame) =>
+        frame.filename !== undefined &&
+        withoutQueryOrHash(frame.filename) === page,
+    )
+  );
+};

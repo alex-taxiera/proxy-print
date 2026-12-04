@@ -1,7 +1,10 @@
 import type { ErrorEvent } from "@sentry/react";
 import { describe, expect, it } from "vitest";
 
-import { isDndKitPointerCaptureError } from "./sentry-filters";
+import {
+  isDndKitPointerCaptureError,
+  isInjectedPageScriptError,
+} from "./sentry-filters";
 
 const event = (exception: NonNullable<ErrorEvent["exception"]>["values"]) =>
   ({ type: undefined, exception: { values: exception } }) as ErrorEvent;
@@ -53,6 +56,56 @@ describe("isDndKitPointerCaptureError", () => {
           },
         ]),
       ),
+    ).toBe(false);
+  });
+});
+
+describe("isInjectedPageScriptError", () => {
+  const page = "https://printmyproxy.com/";
+
+  it("matches a stack that is only the page document", () => {
+    expect(
+      isInjectedPageScriptError(
+        event([
+          {
+            type: "Error",
+            value: "Na",
+            stacktrace: {
+              frames: [
+                { filename: page, lineno: 520, colno: 409 },
+                { filename: page, function: "zi", lineno: 202 },
+              ],
+            },
+          },
+        ]),
+        `${page}#install`,
+      ),
+    ).toBe(true);
+  });
+
+  it("keeps a stack that runs through the app's bundle", () => {
+    expect(
+      isInjectedPageScriptError(
+        event([
+          {
+            type: "Error",
+            value: "Na",
+            stacktrace: {
+              frames: [
+                { filename: page, lineno: 520 },
+                { filename: `${page}assets/index-abc123.js`, lineno: 19 },
+              ],
+            },
+          },
+        ]),
+        page,
+      ),
+    ).toBe(false);
+  });
+
+  it("keeps an error with no stack to judge by", () => {
+    expect(
+      isInjectedPageScriptError(event([{ type: "Error", value: "x" }]), page),
     ).toBe(false);
   });
 });
