@@ -1,3 +1,4 @@
+import * as Sentry from "@sentry/react";
 import { get, set, del } from "idb-keyval";
 import { nanoid } from "nanoid";
 import { create } from "zustand";
@@ -15,6 +16,7 @@ import {
   Settings,
   SettingsSchema,
 } from "@/context/SettingsContext";
+import { dropUnreadableFiles } from "@/utils/drop-unreadable-files";
 import { invertHexColor } from "@/utils/invert-hex-color";
 import {
   DEFAULT_MPCFILL_SERVER_URL,
@@ -28,6 +30,38 @@ import { migrateLegacyUpscaleSetting } from "@/utils/upscale-methods";
 // IDB structured-clone serialisation of Uint8Array (base PDF bytes).
 // ---------------------------------------------------------------------------
 
+// Zustand writes on every change and doesn't catch a failed write, so a
+// failure would surface as an unhandled rejection, once per change.
+let reportedWriteFailure = false;
+
+async function retryWithoutUnreadableFiles(
+  name: string,
+  value: unknown,
+  error: unknown,
+) {
+  // One saved image whose file the browser can no longer read (its stored
+  // copy was lost, or the picked file changed on disk) fails the whole write,
+  // and every write after it. That image can't be shown or printed any more,
+  // so save everything else without it.
+  const { value: readable, dropped } = await dropUnreadableFiles(value);
+  if (dropped > 0) {
+    try {
+      await set(name, readable);
+      console.warn(
+        `Saved settings without ${dropped} image(s) that can no longer be read`,
+      );
+      return;
+    } catch (retryError) {
+      error = retryError;
+    }
+  }
+  console.error("Couldn't save settings", error);
+  if (!reportedWriteFailure) {
+    reportedWriteFailure = true;
+    Sentry.captureException(error);
+  }
+}
+
 function createIdbStorage<T>(): PersistStorage<T> {
   return {
     getItem: async (name) => {
@@ -35,7 +69,11 @@ function createIdbStorage<T>(): PersistStorage<T> {
       return value ?? null;
     },
     setItem: async (name, value) => {
-      await set(name, value);
+      try {
+        await set(name, value);
+      } catch (error) {
+        await retryWithoutUnreadableFiles(name, value, error);
+      }
     },
     removeItem: async (name) => {
       await del(name);
