@@ -3047,6 +3047,7 @@ name = "print-my-proxy"
 version = "0.0.0"
 dependencies = [
  "lopdf",
+ "percent-encoding",
  "reqwest 0.12.28",
  "serde",
  "serde_json",

@@ -101,6 +101,12 @@ importer reads the manifest, not the filename — so those did get renamed.
   command, which takes an endpoint name, never a path. Add a route there
   rather than adding the HTTP plugin. New native abilities also need a
   permission in `src-tauri/capabilities/default.json`.
+- **Scryfall goes through Rust on desktop** (`src-tauri/src/scryfall.rs`,
+  `src/desktop/scryfall.ts`). API calls use the `scryfall_request` command
+  (fixed to `api.scryfall.com/cards/…`), which `scryfallClient` swaps in for
+  `fetch`. Card images load through the `scryfall-img` URI scheme (fixed to
+  `cards.scryfall.io`), which `getScryfallUris` returns in place of the
+  Cloudflare mirrors. The scheme is in the CSP's `img-src` and `connect-src`.
 - **MPCFill swap is desktop only** because the MPC Autofill search API has no
   CORS headers. Image downloads still go through the existing CDN path in
   `src/queries/images.ts`. mpcfill.com runs an older build than the upstream

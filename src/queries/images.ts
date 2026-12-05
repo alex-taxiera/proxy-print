@@ -12,6 +12,8 @@ import {
   ImageData,
 } from "@/context/ImagesContext";
 import { Settings } from "@/context/SettingsContext";
+import { scryfallImageSrc } from "@/desktop/scryfall";
+import { IS_DESKTOP } from "@/desktop/window";
 import { addBleedEdge, needsBleedFromFile } from "@/utils/add-bleed";
 import { UpscaleMethod } from "@/utils/upscale-methods";
 
@@ -29,6 +31,11 @@ const CLOUDFLARE_ORIGINS =
     : [];
 
 export const getScryfallUris = (uri: string) => {
+  // The desktop app loads Scryfall's images through Rust, not the webview,
+  // and goes to Scryfall directly rather than through the mirrors.
+  const desktopSrc = IS_DESKTOP ? scryfallImageSrc(uri) : null;
+  if (desktopSrc) return [desktopSrc];
+
   return [
     ...CLOUDFLARE_ORIGINS.map((base) => uri.replace("cards.scryfall.io", base)),
     uri,
