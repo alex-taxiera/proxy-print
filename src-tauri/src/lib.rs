@@ -1,6 +1,8 @@
 mod cardanvil_print;
+mod http;
 mod mpcfill;
 mod pdf_job;
+mod scryfall;
 
 use tauri::Manager;
 
@@ -63,6 +65,10 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_opener::init())
+        .register_asynchronous_uri_scheme_protocol(
+            scryfall::IMAGE_SCHEME,
+            scryfall::handle_image_request,
+        )
         .setup(|app| {
             #[cfg(desktop)]
             {
@@ -73,6 +79,7 @@ pub fn run() {
 
             let version = app.package_info().version.to_string();
             app.manage(mpcfill::MpcFillClient::new(&version)?);
+            app.manage(scryfall::ScryfallClient::new(&version)?);
 
             pdf_job::clear_stale(app.handle());
             open_main_window(app)?;
@@ -87,6 +94,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             mpcfill::mpcfill_request,
+            scryfall::scryfall_request,
             cardanvil_print::cardanvil_print_pending,
             cardanvil_print::cardanvil_print_read_image,
             cardanvil_print::cardanvil_print_resolve,

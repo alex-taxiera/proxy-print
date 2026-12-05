@@ -1,3 +1,6 @@
+import { scryfallFetch } from "@/desktop/scryfall";
+import { IS_DESKTOP } from "@/desktop/window";
+
 /** How long to wait before the one retry of a failed or rate-limited call. */
 const RETRY_DELAY_MS = 1000;
 
@@ -31,9 +34,11 @@ export class ScryfallClient {
    * @returns Promise<Response> - The fetch response
    */
   async throttledFetch(url: string, options?: RequestInit): Promise<Response> {
+    // The desktop app reaches Scryfall through Rust, not the webview.
+    const send = IS_DESKTOP ? scryfallFetch : fetch;
     const request = async () => {
       await this.throttle();
-      return fetch(url, {
+      return send(url, {
         ...options,
         headers: {
           Accept: "application/json",

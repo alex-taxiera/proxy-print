@@ -31,8 +31,8 @@
         "worker-src": "'self' blob:",
         "style-src": "'self' 'unsafe-inline' https://fonts.googleapis.com",
         "font-src": "'self' data: https://fonts.gstatic.com",
-        "img-src": "'self' blob: data: https:",
-        "connect-src": "'self' ipc: http://ipc.localhost blob: data: https:",
+        "img-src": "'self' blob: data: https: scryfall-img: http://scryfall-img.localhost",
+        "connect-src": "'self' ipc: http://ipc.localhost blob: data: https: scryfall-img: http://scryfall-img.localhost",
         "object-src": "'none'",
         "base-uri": "'self'"
       }

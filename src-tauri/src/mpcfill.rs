@@ -12,6 +12,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use url::{Host, Url};
 
+use crate::http;
+
 /// MPC Autofill's `/2/cards/` answers with up to 1000 cards; this is far above
 /// any real response and only stops a misbehaving server filling memory.
 const MAX_RESPONSE_BYTES: usize = 32 * 1024 * 1024;
@@ -106,21 +108,6 @@ fn backend_message(body: &[u8]) -> Option<String> {
     })
 }
 
-async fn read_capped(mut response: reqwest::Response) -> Result<Vec<u8>, MpcFillError> {
-    let mut body = Vec::new();
-    while let Some(chunk) = response
-        .chunk()
-        .await
-        .map_err(|error| MpcFillError::new(format!("The server's reply was cut off: {error}")))?
-    {
-        if body.len() + chunk.len() > MAX_RESPONSE_BYTES {
-            return Err(MpcFillError::new("The server's reply was too large."));
-        }
-        body.extend_from_slice(&chunk);
-    }
-    Ok(body)
-}
-
 #[tauri::command]
 pub async fn mpcfill_request(
     client: tauri::State<'_, MpcFillClient>,
@@ -139,18 +126,15 @@ pub async fn mpcfill_request(
         request = request.json(&body.unwrap_or(Value::Null));
     }
 
-    let response = request.send().await.map_err(|error| {
-        MpcFillError::new(if error.is_timeout() {
-            "The server took too long to answer.".to_owned()
-        } else if error.is_connect() {
-            "Couldn't reach the server.".to_owned()
-        } else {
-            format!("The request failed: {}", error.without_url())
-        })
-    })?;
+    let response = request
+        .send()
+        .await
+        .map_err(|error| MpcFillError::new(http::send_error_message(error)))?;
 
     let status = response.status();
-    let bytes = read_capped(response).await?;
+    let bytes = http::read_capped(response, MAX_RESPONSE_BYTES)
+        .await
+        .map_err(MpcFillError::new)?;
 
     if !status.is_success() {
         return Err(MpcFillError {
