@@ -27,6 +27,7 @@ import {
   AddImagesOptions,
   CardSlot,
   DownloadableImage,
+  FailedImage,
   getFronts,
   getSortedSlots,
   getIsGoogleImage,
@@ -77,9 +78,7 @@ export const ImagesProvider = (
     (s) => s.setActiveProjectName,
   );
   const [slots, setSlots] = useState<Map<string, CardSlot>>(new Map());
-  const [imagesWithError, setImagesWithError] = useState<DownloadableImage[]>(
-    [],
-  );
+  const [imagesWithError, setImagesWithError] = useState<FailedImage[]>([]);
   const [isRendering, setIsRendering] = useState(false);
   const [cacheVersion, setCacheVersion] = useState(0);
   const [savedCacheSizes, setSavedCacheSizes] = useState<Map<string, number>>(
@@ -90,7 +89,7 @@ export const ImagesProvider = (
   const sortedSlots = getSortedSlots(slots);
   const images = getFronts(slots);
 
-  const onError = (image: DownloadableImage) => {
+  const onError = (image: FailedImage) => {
     const uuid = image.uuid;
     setSlots((old) => {
       const next = getSortedSlots(old)
@@ -170,10 +169,17 @@ export const ImagesProvider = (
 
   const loadLocalImage = async (image: LocalImage) => {
     const queryData = getQueryDataForImage(image, settings);
-    await localDownloadManager.add({
-      uuid: image.uuid,
-      queryData,
-    });
+    try {
+      await localDownloadManager.add({
+        uuid: image.uuid,
+        queryData,
+      });
+    } catch (error) {
+      // A file the browser can't decode (or one whose stored copy is gone)
+      // is reported like a failed download rather than escaping unhandled.
+      console.error("Couldn't load local image", image.file.name, error);
+      onError(image);
+    }
   };
 
   // When defaultCardBack changes to a local file, load it into the query cache
@@ -188,9 +194,15 @@ export const ImagesProvider = (
       cbImage,
       useSettingsStore.getState().settings,
     );
-    void localDownloadManager.add({ uuid: cbImage.uuid, queryData });
-    // localDownloadManager is intentionally omitted — its add() always uses the
-    // same stable internal refs regardless of which render's closure we hold.
+    localDownloadManager
+      .add({ uuid: cbImage.uuid, queryData })
+      .catch((error: unknown) => {
+        console.error("Couldn't load the card back", cbImage.file.name, error);
+        onError(cbImage);
+      });
+    // localDownloadManager and onError are intentionally omitted — add() always
+    // uses the same stable internal refs, and onError only calls state setters,
+    // so any render's closure behaves the same.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [defaultCardBack]);
 
