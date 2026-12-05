@@ -57,6 +57,9 @@ export type DownloadableImage = {
   uuid: string;
 } & (GoogleImageData | ScryfallImageData);
 
+/** An image that could not be downloaded, or a local file that would not load. */
+export type FailedImage = DownloadableImage | LocalImage;
+
 export const getIsLocalImage = (image: PossiblyEmptyImage) => {
   return "file" in image;
 };
@@ -112,7 +115,7 @@ export type ImagesContextValue = {
   slots: CardSlotsMap;
   sortedSlots: CardSlot[];
   images: Image[];
-  imagesWithError: DownloadableImage[];
+  imagesWithError: FailedImage[];
   isRendering: boolean;
   setIsRendering: React.Dispatch<React.SetStateAction<boolean>>;
   onReorderSlots: (slotIds: string[], newPosition: number) => void;
@@ -160,7 +163,7 @@ export type ImagesContextValue = {
   /** Swap front and back faces for slots that have their own back. */
   onFlipSlots: (slotIds: string[]) => void;
   onInsertEmptySlot: (position: number) => void;
-  onError: (image: DownloadableImage) => void;
+  onError: (image: FailedImage) => void;
   onRemove: (uuid: string) => void;
   onClear: (uuids?: string[]) => void;
   onClearErrors: () => void;

@@ -27,6 +27,11 @@ export const Default: Story = {
         name: "Image 1",
         id: "1",
       },
+      {
+        uuid: "2",
+        file: new File([], "my-scan.heic"),
+        hash: "0",
+      },
     ],
   },
 };

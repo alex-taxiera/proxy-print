@@ -2,11 +2,11 @@ import { Box, List } from "@chakra-ui/react";
 
 import { Alert, AlertDismissButton } from "@/components/ui/alert";
 
-import { DownloadableImage, getIsGoogleImage } from "@/context/ImagesContext";
+import { FailedImage } from "@/context/ImagesContext";
 
 export type ImageErrorsProps = {
   onDismiss: () => void;
-  imagesWithError: DownloadableImage[];
+  imagesWithError: FailedImage[];
 };
 
 export const ImageErrors = ({
@@ -30,12 +30,14 @@ export const ImageErrors = ({
         paddingY="2"
       >
         {imagesWithError.map((image) => {
-          const id = getIsGoogleImage(image) ? image.id : image.uri;
+          const name = "file" in image ? image.file.name : image.name;
+          const id =
+            "id" in image ? image.id : "uri" in image ? image.uri : null;
 
           return (
             <List.Item key={image.uuid} fontSize="sm">
               <Box as="strong" fontWeight="heavy">
-                {image.name}
+                {name}
               </Box>
               {id ? (
                 <>
