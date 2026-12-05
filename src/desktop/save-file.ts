@@ -1,8 +1,8 @@
 import * as Sentry from "@sentry/react";
 
 /**
- * Save dialogs are shown one at a time: a multi-part PDF export hands over
- * several files in a row, and stacked native dialogs are unusable.
+ * Save dialogs are shown one at a time: stacked native dialogs are unusable.
+ * (PDF exports don't come through here; see `pdf-job.ts`.)
  */
 let queue: Promise<unknown> = Promise.resolve();
 

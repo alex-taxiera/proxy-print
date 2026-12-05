@@ -1,6 +1,5 @@
 import * as Sentry from "@sentry/react";
 import { useQueryClient } from "@tanstack/react-query";
-import { PDFDocument } from "pdf-lib";
 import { useContext } from "react";
 
 import { toaster } from "@/components/ui/toaster";
@@ -18,14 +17,10 @@ import {
   ImageQueryData,
 } from "@/queries/images";
 import { selectActiveBasePdf, useSettingsStore } from "@/store/settingsStore";
-import { downloadBlob } from "@/utils/download-blob";
 import { invertHexColor } from "@/utils/invert-hex-color";
 import { isOutOfMemoryError } from "@/utils/is-out-of-memory-error";
-import {
-  buildPdfManifest,
-  PDF_MANIFEST_FILENAME,
-  type PdfManifest,
-} from "@/utils/pdf-manifest/schema";
+import { buildPdfManifest } from "@/utils/pdf-manifest/schema";
+import { createPdfSink, type PdfSink } from "@/utils/pdf-output";
 import { progressEvents } from "@/utils/progress-events";
 import PdfWorker from "@/workers/pdf-worker?worker";
 
@@ -61,64 +56,6 @@ const getImageName = (image: ImageType) =>
 /** Positions can land a hair below zero from sub-pixel layout. */
 const POSITION_EPSILON = 0.01;
 
-/**
- * Embed the layout manifest for pages [start, end) so re-importing this PDF
- * restores the project exactly (see utils/pdf-manifest).
- */
-async function attachManifest(
-  pdf: PDFDocument,
-  manifest: PdfManifest,
-  start: number,
-  end: number,
-) {
-  const chunk: PdfManifest = {
-    ...manifest,
-    pages: manifest.pages.slice(start, end),
-  };
-  await pdf.attach(
-    new TextEncoder().encode(JSON.stringify(chunk)),
-    PDF_MANIFEST_FILENAME,
-    {
-      mimeType: "application/json",
-      description: "Print My Proxy layout, used to re-import this PDF",
-    },
-  );
-}
-
-async function* mergePDFsBlobs(blobs: Blob[], manifest: PdfManifest) {
-  let mergedPdf = await PDFDocument.create();
-  // Split the output into chunks. Chrome caps a Blob at 2GB, and pdf-lib's
-  // save() needs headroom beyond the page bytes, so stay well under that.
-  const maxPdfSize = 1024 * 1024 * 1024;
-  let pdfSize = 0;
-  // Each blob is one generated page; track which pages are in this chunk.
-  let chunkStart = 0;
-
-  for (let i = 0; i < blobs.length; i++) {
-    const blob = blobs[i];
-    if (pdfSize > 0 && pdfSize + blob.size > maxPdfSize) {
-      console.debug("pdf is too large, saving the current pdf");
-      await attachManifest(mergedPdf, manifest, chunkStart, i);
-      const mergedBytes = await mergedPdf.save();
-      yield new Blob([mergedBytes as BlobPart], { type: "application/pdf" });
-      mergedPdf = await PDFDocument.create();
-      pdfSize = 0;
-      chunkStart = i;
-    }
-
-    pdfSize += blob.size;
-    const arrayBuffer = await blob.arrayBuffer();
-    const pdf = await PDFDocument.load(arrayBuffer);
-    const pages = await mergedPdf.copyPages(pdf, pdf.getPageIndices());
-    pages.forEach((page) => mergedPdf.addPage(page));
-  }
-
-  console.debug("saving the final pdf");
-  await attachManifest(mergedPdf, manifest, chunkStart, blobs.length);
-  const mergedBytes = await mergedPdf.save();
-  yield new Blob([mergedBytes as BlobPart], { type: "application/pdf" });
-}
-
 export const useGeneratePdf = (
   contentRef: React.RefObject<HTMLElement | null>,
 ) => {
@@ -135,6 +72,8 @@ export const useGeneratePdf = (
   const generatePdf = () =>
     new Promise<void>((resolve, reject) => {
       const liveWorkers = new Set<Worker>();
+      // Created once generation starts; it holds the pages until they're saved.
+      let sink: PdfSink | null = null;
 
       // Settle exactly once, and always leave the UI usable.
       let settled = false;
@@ -148,6 +87,7 @@ export const useGeneratePdf = (
         settled = true;
         liveWorkers.forEach((worker) => worker.terminate());
         liveWorkers.clear();
+        sink?.cancel();
         finish();
         reject(
           isOutOfMemoryError(error)
@@ -257,7 +197,7 @@ export const useGeneratePdf = (
       const numberOfPages = pages.length;
       const maxWorkers = Math.min(Math.floor(numberOfPages / 2) || 1, 34);
       const cardsDone = new Map<number, number>();
-      const pdfPages = new Map<number, Blob>();
+      let pagesDone = 0;
 
       const loadImageData = async (image: ImageType) => {
         const queryKey = getQueryKeyForImage(image);
@@ -515,33 +455,34 @@ export const useGeneratePdf = (
           });
       };
 
-      const savePDF = async () => {
+      const savePDF = async (pdfSink: PdfSink) => {
         progressEvents.emit("progress", {
           progress: null,
           totalProgressAmount,
           phase: "Saving PDF",
         });
 
-        // combine pdfs
         const manifest = buildPdfManifest({
           pages,
           sortedSlots,
           defaultCardBack,
           cardSizeMm: { w: cardWidth, h: cardHeight },
         });
-        const pdfGenerator = mergePDFsBlobs(
-          Array.from(pdfPages.entries())
-            .sort((a, b) => a[0] - b[0])
-            .map(([, blob]) => blob),
-          manifest,
-        );
 
         try {
-          for await (const blob of pdfGenerator) {
-            console.debug("saving pdf", blob);
-            // Wait for the write, so "done" means the file is on disk.
-            await downloadBlob(blob, pdfName);
-          }
+          await pdfSink.finish({
+            manifest,
+            fileName: pdfName,
+            pageCount: numberOfPages,
+            onProgress: (written, total) => {
+              if (settled) return;
+              progressEvents.emit("progress", {
+                progress: written,
+                totalProgressAmount: total,
+                phase: "Saving PDF",
+              });
+            },
+          });
           console.debug("done!");
           Sentry.addBreadcrumb({
             category: "pdf",
@@ -558,7 +499,7 @@ export const useGeneratePdf = (
         }
       };
 
-      const startWorker = () => {
+      const startWorker = (pdfSink: PdfSink) => {
         if (settled) return;
         const cards = assignments.shift()!;
         const cardCount = cards.length;
@@ -616,12 +557,13 @@ export const useGeneratePdf = (
                 break;
               }
               if (assignments.length > 0) {
-                startWorker();
+                startWorker(pdfSink);
               }
-              // cleanup worker and start any sleeping workers
-              pdfPages.set(workerIndex, e.data.blob);
+              // Worker indexes count from 1; pages from 0.
+              pdfSink.addPage(workerIndex - 1, e.data.blob).catch(fail);
+              pagesDone++;
 
-              if (pdfPages.size === numberOfPages) {
+              if (pagesDone === numberOfPages) {
                 // done, moving to save logic
                 void Sentry.startSpan(
                   {
@@ -633,7 +575,7 @@ export const useGeneratePdf = (
                     },
                   },
                   async () => {
-                    await savePDF();
+                    await savePDF(pdfSink);
                   },
                 );
               }
@@ -705,8 +647,10 @@ export const useGeneratePdf = (
       });
 
       try {
+        const pdfSink = createPdfSink();
+        sink = pdfSink;
         for (let i = 0; i < maxWorkers; i++) {
-          startWorker();
+          startWorker(pdfSink);
         }
       } catch (error) {
         fail(error);
