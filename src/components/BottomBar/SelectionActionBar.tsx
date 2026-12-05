@@ -48,7 +48,7 @@ import { ImagesContext } from "@/context/ImagesContext";
 import { PreviewContext } from "@/context/PreviewContext";
 import { usePreviewData } from "@/hooks/usePreviewData";
 import { useDownloadProgressStore } from "@/store/downloadProgressStore";
-import { createFileHash } from "@/utils/create-file-hash";
+import { readPickedFile } from "@/utils/read-picked-file";
 
 export const SelectionActionBar = () => {
   const { images, isRendering, isLoadingProject } = useContext(ImagesContext);
@@ -104,8 +104,7 @@ export const SelectionActionBar = () => {
   const onBackFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const hash = await createFileHash(file);
-    setBack({ file, hash });
+    setBack(await readPickedFile(file));
     e.target.value = "";
   };
 

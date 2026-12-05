@@ -47,8 +47,8 @@ import { useUpscaleImage } from "@/hooks/useUpscaleImage";
 import { getQueryKeyForImage, ImageQueryData } from "@/queries/images";
 import { useSettingsStore } from "@/store/settingsStore";
 import { renderCardImage } from "@/utils/card-image";
-import { createFileHash } from "@/utils/create-file-hash";
 import { getKeybindLabels } from "@/utils/keybind-labels";
+import { readPickedFile } from "@/utils/read-picked-file";
 import { UpscaleMethod } from "@/utils/upscale-methods";
 
 import { AddMoreDialog } from "./AddMoreDialog";
@@ -316,8 +316,7 @@ export const CardContextMenu = ({
   const onBackFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file || !slotId) return;
-    const hash = await createFileHash(file);
-    onAddBack(slotId, { file, hash });
+    onAddBack(slotId, await readPickedFile(file));
     e.target.value = "";
   };
 

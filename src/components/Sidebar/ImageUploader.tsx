@@ -11,25 +11,20 @@ import {
 } from "@/components/ui/file-upload";
 import { toaster } from "@/components/ui/toaster";
 
-import { ImagesContext, LocalImageData } from "@/context/ImagesContext";
+import { ImagesContext } from "@/context/ImagesContext";
 import { useSettingsStore } from "@/store/settingsStore";
-import { createFileHash } from "@/utils/create-file-hash";
 import { parseMpcFillXml } from "@/utils/parse-mpcfill-xml";
 import { extractPdfImages } from "@/utils/pdf-import/extract-pdf-images";
 import { isPpmBacksideOf } from "@/utils/pdf-import/ppm-project";
 import type { PdfExtraction } from "@/utils/pdf-import/types";
 import { formatCount } from "@/utils/pluralize";
+import { readPickedFile } from "@/utils/read-picked-file";
 
 import { PdfImportDialog, type PdfImportResult } from "./PdfImportDialog";
 import { XmlImportDialog, XmlImportPending } from "./XmlImportDialog";
 
 const extensionOf = (file: File) =>
   file.name.toLowerCase().split(".").pop() ?? "";
-
-const hashImage = async (file: File): Promise<LocalImageData> => ({
-  file,
-  hash: await createFileHash(file),
-});
 
 const parseXmlFiles = async (
   files: File[],
@@ -90,7 +85,9 @@ export function ImageUploader(props: BoxProps) {
       (file) => !["xml", "pdf"].includes(extensionOf(file)),
     );
 
-    const images = await Promise.all(imageFiles.map(hashImage));
+    const images = await Promise.all(
+      imageFiles.map((file) => readPickedFile(file)),
+    );
     if (images.length > 0) onAdd(images);
 
     const pending = await parseXmlFiles(xmlFiles);
