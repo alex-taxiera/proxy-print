@@ -87,7 +87,7 @@ import {
   selectIsPresetDirty,
   useSettingsStore,
 } from "@/store/settingsStore";
-import { createFileHash } from "@/utils/create-file-hash";
+import { readPickedFile } from "@/utils/read-picked-file";
 
 import { DefaultImportLanguageSetting } from "../DefaultImportLanguageSetting";
 import { UpscaleSetting } from "../UpscaleSetting";
@@ -117,9 +117,7 @@ const DefaultCardBackSection = () => {
           if (!file) {
             setDefaultCardBack(null);
           } else {
-            void createFileHash(file).then((hash) => {
-              setDefaultCardBack({ file, hash });
-            });
+            void readPickedFile(file).then(setDefaultCardBack);
           }
         }}
         acceptedFiles={acceptedFile ? [acceptedFile] : []}
