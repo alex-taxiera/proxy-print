@@ -1,5 +1,6 @@
 mod cardanvil_print;
 mod mpcfill;
+mod pdf_job;
 
 use tauri::Manager;
 
@@ -73,6 +74,7 @@ pub fn run() {
             let version = app.package_info().version.to_string();
             app.manage(mpcfill::MpcFillClient::new(&version)?);
 
+            pdf_job::clear_stale(app.handle());
             open_main_window(app)?;
 
             // Jobs an earlier run left unanswered come before a new one.
@@ -88,6 +90,10 @@ pub fn run() {
             cardanvil_print::cardanvil_print_pending,
             cardanvil_print::cardanvil_print_read_image,
             cardanvil_print::cardanvil_print_resolve,
+            pdf_job::pdf_job_start,
+            pdf_job::pdf_job_add_part,
+            pdf_job::pdf_job_finish,
+            pdf_job::pdf_job_cancel,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Print My Proxy");
