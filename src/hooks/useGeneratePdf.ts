@@ -56,6 +56,10 @@ const getImageName = (image: ImageType) =>
 /** Positions can land a hair below zero from sub-pixel layout. */
 const POSITION_EPSILON = 0.01;
 
+/** How many times a page's worker may be started before giving up. */
+const MAX_WORKER_STARTS = 2;
+const WORKER_RETRY_DELAY_MS = 1000;
+
 export const useGeneratePdf = (
   contentRef: React.RefObject<HTMLElement | null>,
 ) => {
@@ -197,6 +201,8 @@ export const useGeneratePdf = (
       const numberOfPages = pages.length;
       const maxWorkers = Math.min(Math.floor(numberOfPages / 2) || 1, 34);
       const cardsDone = new Map<number, number>();
+      // Cards handed to each worker, to take back off the progress if it's replaced.
+      const cardsSent = new Map<Worker, number>();
       let pagesDone = 0;
 
       const loadImageData = async (image: ImageType) => {
@@ -342,7 +348,6 @@ export const useGeneratePdf = (
           }
         }
 
-        progress++;
         console.debug(
           `Card (rel ${relativeIndex}) of ${pages.length * cardsPerPage} processed`,
         );
@@ -395,8 +400,9 @@ export const useGeneratePdf = (
         showGuides?: boolean,
         effectiveBleedEdgeWidth: number = bleedEdgeWidth,
       ) => {
-        if (settled) return;
         const [image, worker] = data;
+        // A worker that failed to start is replaced; drop its remaining cards.
+        if (settled || !liveWorkers.has(worker)) return;
 
         progressEvents.emit("progress", {
           progress: progress,
@@ -410,7 +416,9 @@ export const useGeneratePdf = (
           effectiveBleedEdgeWidth,
         })
           .then((card) => {
-            if (settled) return;
+            if (settled || !liveWorkers.has(worker)) return;
+            progress++;
+            cardsSent.set(worker, (cardsSent.get(worker) ?? 0) + 1);
             progressEvents.emit("progress", {
               progress: progress,
               totalProgressAmount,
@@ -499,13 +507,23 @@ export const useGeneratePdf = (
         }
       };
 
-      const startWorker = (pdfSink: PdfSink) => {
+      const startNextWorker = (pdfSink: PdfSink) => {
+        const pageCards = assignments.shift()!;
+        startWorker(pdfSink, pageCards, numberOfPages - assignments.length, 1);
+      };
+
+      const startWorker = (
+        pdfSink: PdfSink,
+        pageCards: PossiblyEmptyImage[],
+        workerIndex: number,
+        attempt: number,
+      ) => {
         if (settled) return;
-        const cards = assignments.shift()!;
+        const cards = [...pageCards];
         const cardCount = cards.length;
-        const workerIndex = numberOfPages - assignments.length;
         const worker = new PdfWorker({ name: `PDF Worker ${workerIndex}` });
         liveWorkers.add(worker);
+        let heardFrom = false;
 
         // set up handlers
         worker.onmessage = (
@@ -519,6 +537,7 @@ export const useGeneratePdf = (
           }>,
         ) => {
           if (settled) return;
+          heardFrom = true;
           switch (e.data.type) {
             case "cardProcessed": {
               progress++;
@@ -557,7 +576,7 @@ export const useGeneratePdf = (
                 break;
               }
               if (assignments.length > 0) {
-                startWorker(pdfSink);
+                startNextWorker(pdfSink);
               }
               // Worker indexes count from 1; pages from 0.
               pdfSink.addPage(workerIndex - 1, e.data.blob).catch(fail);
@@ -592,14 +611,39 @@ export const useGeneratePdf = (
         };
 
         worker.onerror = (e) => {
+          if (settled || !liveWorkers.has(worker)) return;
           console.error("Worker error:", e.error ?? e.message);
+          // An error with no message from a worker that hasn't answered yet
+          // means it never started: its script didn't load, or the browser
+          // couldn't spare a thread. A script error always has a message.
+          // Workers start mid-run as others finish, so give the page another
+          // worker rather than throw away the pages already built.
+          const failedToStart = !heardFrom && !e.message;
+          if (failedToStart && attempt < MAX_WORKER_STARTS) {
+            worker.terminate();
+            liveWorkers.delete(worker);
+            progress -= cardsSent.get(worker) ?? 0;
+            cardsSent.delete(worker);
+            Sentry.addBreadcrumb({
+              category: "pdf",
+              message: `PDF Worker ${workerIndex} failed to start, retrying`,
+              level: "warning",
+            });
+            setTimeout(
+              () => startWorker(pdfSink, pageCards, workerIndex, attempt + 1),
+              WORKER_RETRY_DELAY_MS,
+            );
+            return;
+          }
           // A worker ErrorEvent often carries no error object (a failed
           // module load, say), so never reject with that undefined.
           fail(
             e.error instanceof Error
               ? e.error
               : new Error(
-                  `PDF Worker ${workerIndex} crashed: ${e.message || "unknown error"}`,
+                  failedToStart
+                    ? `PDF Worker ${workerIndex} failed to start`
+                    : `PDF Worker ${workerIndex} crashed: ${e.message || "unknown error"}`,
                 ),
           );
         };
@@ -650,7 +694,7 @@ export const useGeneratePdf = (
         const pdfSink = createPdfSink();
         sink = pdfSink;
         for (let i = 0; i < maxWorkers; i++) {
-          startWorker(pdfSink);
+          startNextWorker(pdfSink);
         }
       } catch (error) {
         fail(error);
