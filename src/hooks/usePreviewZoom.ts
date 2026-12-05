@@ -16,6 +16,9 @@ const MAX_FIT_ZOOM = 1;
 /** Leaves a hair of room so a fitted page can't round into a scrollbar. */
 const FIT_MARGIN_PX = 2;
 
+/** Re-fits allowed in one burst of synchronous re-renders. */
+const MAX_FIT_PASSES = 3;
+
 /** @param referenceRef the hidden page that is always rendered at 1:1 */
 export const usePreviewZoom = (
   referenceRef: RefObject<HTMLDivElement | null>,
@@ -23,6 +26,7 @@ export const usePreviewZoom = (
   const viewportRef = useRef<HTMLDivElement>(null);
   const stripRef = useRef<HTMLDivElement>(null);
   const measureRef = useRef<() => void>(() => {});
+  const fitPassesRef = useRef(0);
 
   const [zoom, setZoomValue] = useState(1);
   const [isZoomFitted, setIsZoomFitted] = useState(true);
@@ -69,7 +73,23 @@ export const usePreviewZoom = (
       );
       const next = Math.max(fitted, MIN_ZOOM);
       // Ignore sub-pixel churn so measuring can't feed itself
-      if (Math.abs(next - zoom) > 0.005) setZoomValue(next);
+      if (Math.abs(next - zoom) <= 0.005) return;
+
+      // A fit can change what it measures: wrapped text (the image error
+      // banner, say) breaks differently at another scale, and a scrollbar can
+      // come or go. Two fits can then each call for the other, and since this
+      // runs after every render, React ends that loop with "Maximum update
+      // depth exceeded". So within one burst of re-renders, only the first
+      // fit may grow the page (a smaller fit still fits), and only a few run.
+      const passes = fitPassesRef.current;
+      if (passes >= MAX_FIT_PASSES || (passes > 0 && next > zoom)) return;
+      if (passes === 0) {
+        setTimeout(() => {
+          fitPassesRef.current = 0;
+        });
+      }
+      fitPassesRef.current = passes + 1;
+      setZoomValue(next);
     };
 
     measureRef.current = measure;
