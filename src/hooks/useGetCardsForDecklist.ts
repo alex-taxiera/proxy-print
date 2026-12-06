@@ -11,6 +11,7 @@ import {
   useScryfallCardsCollection,
 } from "@/queries/useScryfallCardsCollection";
 import { useSettingsStore } from "@/store/settingsStore";
+import { getDecklistIdentifier } from "@/utils/get-decklist-identifier";
 import { parseDecklist } from "@/utils/parse-decklist";
 import { ScryfallLanguage } from "@/utils/scryfall-languages";
 
@@ -52,11 +53,7 @@ export const useGetCardsForDecklist = () => {
       console.warn("Parsing errors:", parsed.errors);
     }
 
-    const identifiers = parsed.cards.map((card) => ({
-      name: card.name,
-      set: card.setCode,
-      collector_number: card.cardNumber,
-    }));
+    const identifiers = parsed.cards.map(getDecklistIdentifier);
 
     const quantityMap = new Map<ScryfallCardsCollectionIdentifier, number>();
     for (let i = 0; i < parsed.cards.length; i++) {
