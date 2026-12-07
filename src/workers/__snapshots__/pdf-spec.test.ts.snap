@@ -3,10 +3,14 @@
 exports[`snapshot > full ops snapshot — A4/mm, guides enabled, all edge positions 1`] = `
 [
   {
+    "bytes": Uint8Array [
+      255,
+      216,
+      255,
+    ],
     "height": 249.44428346456698,
     "mimeType": "image/jpeg",
     "op": "image",
-    "src": "data:image/jpeg;base64,/9j/abc==",
     "width": 178.58267716535434,
     "x": 14.173228346456694,
     "y": 569.76831496063,

@@ -53,10 +53,39 @@ const toError = (error: unknown, fallback: string): Error =>
 const getImageName = (image: ImageType) =>
   "name" in image ? image.name : image.file.name;
 
+/**
+ * Encode a canvas as raw bytes. A data URL holds the same image as base64
+ * text, a third bigger, and the worker had to decode it into yet another copy.
+ */
+const encodeCanvas = (
+  canvas: HTMLCanvasElement,
+  mimeType: string,
+  quality: number,
+): Promise<Uint8Array> =>
+  new Promise((resolve, reject) => {
+    canvas.toBlob(
+      (blob) => {
+        if (!blob) {
+          // toBlob gives null when it can't allocate the encoded image.
+          reject(new Error("Encoding a card image ran out of memory"));
+          return;
+        }
+        blob
+          .arrayBuffer()
+          .then((buffer) => resolve(new Uint8Array(buffer)), reject);
+      },
+      mimeType,
+      quality,
+    );
+  });
+
 /** Positions can land a hair below zero from sub-pixel layout. */
 const POSITION_EPSILON = 0.01;
 
-/** How many times a page's worker may be started before giving up. */
+/**
+ * How many times a page's worker may be started before giving up, whether it
+ * failed to start or came back with an empty page.
+ */
 const MAX_WORKER_STARTS = 2;
 const WORKER_RETRY_DELAY_MS = 1000;
 
@@ -243,7 +272,7 @@ export const useGeneratePdf = (
         }
         const { pdfX, pdfY } = cardOffset;
 
-        let imageDataUrl = null;
+        let imageBytes: Uint8Array | null = null;
         const downloadableImageData = typedImage
           ? await loadImageData(typedImage)
           : undefined;
@@ -332,12 +361,18 @@ export const useGeneratePdf = (
                 targetHeight,
               );
 
-              imageDataUrl = cropCanvas.toDataURL(mimeType, imgQuality);
-
-              // Clear canvas immediately to free memory
-              cropCanvas.width = 0;
-              cropCanvas.height = 0;
-              cropCtx.clearRect(0, 0, 0, 0);
+              try {
+                imageBytes = await encodeCanvas(
+                  cropCanvas,
+                  mimeType,
+                  imgQuality,
+                );
+              } finally {
+                // Clear canvas immediately to free memory
+                cropCanvas.width = 0;
+                cropCanvas.height = 0;
+                cropCtx.clearRect(0, 0, 0, 0);
+              }
             }
           } finally {
             URL.revokeObjectURL(imageSrc);
@@ -356,7 +391,7 @@ export const useGeneratePdf = (
           cardPositionMeta[relativeIndex];
 
         return {
-          imageDataUrl,
+          imageBytes,
           mimeType,
           pdfX,
           pdfY,
@@ -426,20 +461,30 @@ export const useGeneratePdf = (
             });
             const cardData =
               showGuides === false ? { ...card, guides: null } : card;
-            worker.postMessage({
-              type: "addImage",
-              data: {
-                card: cardData,
-                init: {
-                  pageHeight: Number(settings.pageHeight),
-                  pageWidth: Number(settings.pageWidth),
-                  unit: settings.unit,
-                  // Only sent with the first card message; worker ignores init once pdfDoc is set.
-                  ...workerInitData,
-                  ...pageTransformData,
+            // Move the bytes rather than copy them: the image is this card's
+            // own and the base PDF is this worker's own copy, and nothing
+            // here reads either again.
+            const transfer = [
+              card.imageBytes?.buffer,
+              workerInitData?.basePdfBytes.buffer,
+            ].filter((buffer): buffer is ArrayBuffer => buffer !== undefined);
+            worker.postMessage(
+              {
+                type: "addImage",
+                data: {
+                  card: cardData,
+                  init: {
+                    pageHeight: Number(settings.pageHeight),
+                    pageWidth: Number(settings.pageWidth),
+                    unit: settings.unit,
+                    // Only sent with the first card message; worker ignores init once pdfDoc is set.
+                    ...workerInitData,
+                    ...pageTransformData,
+                  },
                 },
               },
-            });
+              transfer,
+            );
 
             if (cards.length > 0) {
               doTimeout(
@@ -573,6 +618,36 @@ export const useGeneratePdf = (
               liveWorkers.delete(worker);
               if (!e.data.blob) {
                 fail(new Error(`PDF Worker ${workerIndex} returned no page`));
+                break;
+              }
+              // A built page is never 0 bytes. An empty one means the browser
+              // couldn't hold it (Safari does this when memory runs low).
+              // The worker that built it is gone now, and its memory with it,
+              // so build the page once more before calling it out of memory.
+              if (e.data.blob.size === 0) {
+                if (attempt < MAX_WORKER_STARTS) {
+                  progress -=
+                    (cardsSent.get(worker) ?? 0) +
+                    (cardsDone.get(workerIndex) ?? 0);
+                  cardsSent.delete(worker);
+                  cardsDone.delete(workerIndex);
+                  Sentry.addBreadcrumb({
+                    category: "pdf",
+                    message: `PDF Worker ${workerIndex} returned an empty page, retrying`,
+                    level: "warning",
+                  });
+                  setTimeout(
+                    () =>
+                      startWorker(pdfSink, pageCards, workerIndex, attempt + 1),
+                    WORKER_RETRY_DELAY_MS,
+                  );
+                  break;
+                }
+                fail(
+                  new Error(
+                    `PDF Worker ${workerIndex} returned an empty page: the browser ran out of memory`,
+                  ),
+                );
                 break;
               }
               if (assignments.length > 0) {

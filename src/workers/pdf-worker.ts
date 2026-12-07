@@ -210,7 +210,9 @@ self.onmessage = function (
       enqueue(async () => {
         try {
           const bytes = await docToSave.save();
-          const blob = new Blob([new Uint8Array(bytes)], {
+          // Hand pdf-lib's bytes straight to the Blob: copying them first
+          // held the page in memory twice, at the worker's peak.
+          const blob = new Blob([bytes as BlobPart], {
             type: "application/pdf",
           });
 
