@@ -77,6 +77,9 @@ export const PageSizeFields = ({
 }: PageSizeFieldsProps) => {
   const pageSizeCollection = createListCollection({
     groupBy: (item) => item.unit,
+    // "Custom" only names a size typed into the fields. It isn't in the list,
+    // so arrow keys and typeahead on the closed trigger must skip it too.
+    isItemDisabled: (item) => item.hidden,
     items: PAGE_SIZE_OPTIONS.concat({
       label: "Custom",
       unit: value.unit,
@@ -100,6 +103,7 @@ export const PageSizeFields = ({
   const pageSizeChangeHandler = (details: SelectValueChangeDetails) => {
     const selected = details.value[0] as `${number}${Unit}-${number}${Unit}`;
     const pageSize = pageSizeToNameMap[selected];
+    if (!pageSize) return;
 
     const pageWidth = PAGE_DIMENSIONS[pageSize].width;
     const pageHeight = PAGE_DIMENSIONS[pageSize].height;
