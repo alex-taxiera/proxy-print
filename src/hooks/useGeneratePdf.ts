@@ -60,6 +60,18 @@ const POSITION_EPSILON = 0.01;
 const MAX_WORKER_STARTS = 2;
 const WORKER_RETRY_DELAY_MS = 1000;
 
+/** How many times a card's image may be decoded before giving up. */
+const MAX_IMAGE_DECODES = 2;
+
+/** Decode `src` into a fresh image element; rejects if the browser can't. */
+const decodeImage = (src: string) =>
+  new Promise<HTMLImageElement>((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error("The browser couldn't decode it"));
+    img.src = src;
+  });
+
 export const useGeneratePdf = (
   contentRef: React.RefObject<HTMLElement | null>,
 ) => {
@@ -264,21 +276,34 @@ export const useGeneratePdf = (
         if (typedImage && downloadableImageData) {
           const imageSrc = URL.createObjectURL(downloadableImageData.data);
 
-          // Create a new image element to get natural dimensions
-          const tempImg = new Image();
+          // Decoded into an image element to get natural dimensions
+          let tempImg: HTMLImageElement | undefined;
 
           try {
-            await new Promise<void>((resolve, reject) => {
-              tempImg.onload = () => resolve();
-              tempImg.onerror = () => {
-                reject(
-                  new Error(
+            // A decode fails when the browser is short of memory, as it can
+            // be mid-run while other pages are built and merged, even though
+            // the image itself is fine. Give it a moment and decode it again
+            // before failing the whole PDF over it.
+            for (let decode = 1; !tempImg; decode++) {
+              try {
+                tempImg = await decodeImage(imageSrc);
+              } catch (error) {
+                if (decode >= MAX_IMAGE_DECODES) {
+                  throw new Error(
                     `Couldn't read the image for "${getImageName(typedImage)}". Try removing and re-adding that card.`,
-                  ),
+                    { cause: error },
+                  );
+                }
+                Sentry.addBreadcrumb({
+                  category: "pdf",
+                  message: `Couldn't decode card ${relativeIndex}'s image, retrying`,
+                  level: "warning",
+                });
+                await new Promise((resolve) =>
+                  setTimeout(resolve, WORKER_RETRY_DELAY_MS),
                 );
-              };
-              tempImg.src = imageSrc;
-            });
+              }
+            }
 
             const sourceWidth =
               (containerWidthMm / imgWidthMm) * tempImg.naturalWidth;
@@ -342,9 +367,11 @@ export const useGeneratePdf = (
           } finally {
             URL.revokeObjectURL(imageSrc);
             // Clear tempImg reference to help GC
-            tempImg.onload = null;
-            tempImg.onerror = null;
-            tempImg.src = "";
+            if (tempImg) {
+              tempImg.onload = null;
+              tempImg.onerror = null;
+              tempImg.src = "";
+            }
           }
         }
 
