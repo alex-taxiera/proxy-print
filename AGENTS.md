@@ -127,7 +127,10 @@ importer reads the manifest, not the filename — so those did get renamed.
   megabytes at a time; never send a whole file over IPC in one call. Don't
   create blob anchors elsewhere. Preset and project bundles are written with
   `ZipWriter` (`src/utils/transfer/zip-writer.ts`), which streams and writes
-  Zip64 past 4 GiB, rather than JSZip's in-memory `generateAsync`.
+  Zip64 past 4 GiB, rather than JSZip's in-memory `generateAsync`. Export
+  them through `saveBundle` (`src/utils/transfer/save-bundle.ts`), which
+  shows a progress toast once a save location is picked and then that it's
+  done.
 - **PDF export streams to disk.** `useGeneratePdf` hands each worker's page
   (its bytes, transferred: never a Blob, see below) to a sink
   (`src/utils/pdf-output/`). The desktop sink (`src/desktop/pdf-job.ts`)
