@@ -17,6 +17,7 @@ import {
   ImageQueryData,
 } from "@/queries/images";
 import { selectActiveBasePdf, useSettingsStore } from "@/store/settingsStore";
+import { APP_OUTDATED_MESSAGE, isAppOutdated } from "@/utils/app-outdated";
 import { invertHexColor } from "@/utils/invert-hex-color";
 import { isOutOfMemoryError } from "@/utils/is-out-of-memory-error";
 import { buildPdfManifest } from "@/utils/pdf-manifest/schema";
@@ -41,6 +42,11 @@ const doTimeout = (fn: () => void, timeout?: number) => {
  */
 export class PdfUserError extends Error {
   name = "PdfUserError";
+}
+
+/** The site was deployed again while this page was open; a reload fixes it. */
+class AppOutdatedError extends PdfUserError {
+  name = "AppOutdatedError";
 }
 
 const toError = (error: unknown, fallback: string): Error =>
@@ -656,20 +662,31 @@ export const useGeneratePdf = (
           // Workers start mid-run as others finish, so give the page another
           // worker rather than throw away the pages already built.
           const failedToStart = !heardFrom && !e.message;
-          if (failedToStart && attempt < MAX_WORKER_STARTS) {
+          if (failedToStart) {
             worker.terminate();
             liveWorkers.delete(worker);
             progress -= cardsSent.get(worker) ?? 0;
             cardsSent.delete(worker);
-            Sentry.addBreadcrumb({
-              category: "pdf",
-              message: `PDF Worker ${workerIndex} failed to start, retrying`,
-              level: "warning",
+            // A page left open across a deploy asks for a worker script the
+            // site no longer has, which no retry can fix.
+            void isAppOutdated().then((outdated) => {
+              if (outdated) {
+                fail(new AppOutdatedError(APP_OUTDATED_MESSAGE));
+              } else if (attempt < MAX_WORKER_STARTS) {
+                Sentry.addBreadcrumb({
+                  category: "pdf",
+                  message: `PDF Worker ${workerIndex} failed to start, retrying`,
+                  level: "warning",
+                });
+                setTimeout(
+                  () =>
+                    startWorker(pdfSink, pageCards, workerIndex, attempt + 1),
+                  WORKER_RETRY_DELAY_MS,
+                );
+              } else {
+                fail(new Error(`PDF Worker ${workerIndex} failed to start`));
+              }
             });
-            setTimeout(
-              () => startWorker(pdfSink, pageCards, workerIndex, attempt + 1),
-              WORKER_RETRY_DELAY_MS,
-            );
             return;
           }
           // A worker ErrorEvent often carries no error object (a failed
@@ -678,9 +695,7 @@ export const useGeneratePdf = (
             e.error instanceof Error
               ? e.error
               : new Error(
-                  failedToStart
-                    ? `PDF Worker ${workerIndex} failed to start`
-                    : `PDF Worker ${workerIndex} crashed: ${e.message || "unknown error"}`,
+                  `PDF Worker ${workerIndex} crashed: ${e.message || "unknown error"}`,
                 ),
           );
         };
@@ -764,6 +779,10 @@ export const useGeneratePdf = (
         title: "Couldn't generate the PDF",
         description:
           error instanceof Error ? error.message : "Something went wrong.",
+        ...(error instanceof AppOutdatedError && {
+          duration: Infinity,
+          action: { label: "Reload", onClick: () => location.reload() },
+        }),
       });
     });
 };
