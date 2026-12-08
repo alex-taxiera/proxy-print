@@ -8,9 +8,11 @@ import type { PdfSink } from "./types";
 
 async function* mergePDFsBlobs(blobs: Blob[], manifest: PdfManifest) {
   let mergedPdf = await PDFDocument.create();
-  // Split the output into chunks. Chrome caps a Blob at 2GB, and pdf-lib's
-  // save() needs headroom beyond the page bytes, so stay well under that.
-  const maxPdfSize = 1024 * 1024 * 1024;
+  // Split the output into chunks. pdf-lib holds a chunk's pages and then its
+  // saved bytes at once, beside the pages still waiting; past about a
+  // gigabyte a browser can run out of memory reading the next page. Only
+  // browsers that can't write to disk (see file-targets) merge here.
+  const maxPdfSize = 512 * 1024 * 1024;
   let pdfSize = 0;
   // Each blob is one generated page; track which pages are in this chunk.
   let chunkStart = 0;
@@ -42,14 +44,16 @@ async function* mergePDFsBlobs(blobs: Blob[], manifest: PdfManifest) {
 
 /**
  * The browser keeps every page and merges them with pdf-lib, which holds the
- * whole file in memory: past about 1GB it is downloaded in several parts.
+ * whole file in memory: past about 512 MB it is downloaded in several parts.
+ * Only used where the browser can't write the PDF to disk as it is made.
  */
 export const createWebPdfSink = (): PdfSink => {
   const pages = new Map<number, Blob>();
 
   return {
     addPage: (index, page) => {
-      pages.set(index, page);
+      // Kept as Blobs, which the browser can hold outside the page's memory.
+      pages.set(index, new Blob([page], { type: "application/pdf" }));
       return Promise.resolve();
     },
     finish: async ({ manifest, fileName }) => {

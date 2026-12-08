@@ -114,6 +114,16 @@ export const useGeneratePdf = (
             : toError(error, "PDF generation failed"),
         );
       };
+      // The user called it off (cancelled the save dialog): nothing to report.
+      const stop = () => {
+        if (settled) return;
+        settled = true;
+        liveWorkers.forEach((worker) => worker.terminate());
+        liveWorkers.clear();
+        sink?.cancel();
+        finish();
+        resolve();
+      };
 
       // read settings
       const pageHeight = Number(settings.pageHeight);
@@ -559,7 +569,7 @@ export const useGeneratePdf = (
             success: boolean;
             error?: string;
             errorStack?: string;
-            blob?: Blob;
+            bytes?: Uint8Array<ArrayBuffer>;
             event?: string;
           }>,
         ) => {
@@ -593,12 +603,12 @@ export const useGeneratePdf = (
             case "save": {
               console.debug(
                 `PDF Worker ${workerIndex}: saved pdf size ${
-                  e.data.blob?.size
+                  e.data.bytes?.byteLength
                 }`,
               );
               worker.terminate();
               liveWorkers.delete(worker);
-              if (!e.data.blob) {
+              if (!e.data.bytes) {
                 fail(new Error(`PDF Worker ${workerIndex} returned no page`));
                 break;
               }
@@ -606,7 +616,7 @@ export const useGeneratePdf = (
                 startNextWorker(pdfSink);
               }
               // Worker indexes count from 1; pages from 0.
-              pdfSink.addPage(workerIndex - 1, e.data.blob).catch(fail);
+              pdfSink.addPage(workerIndex - 1, e.data.bytes).catch(fail);
               pagesDone++;
 
               if (pagesDone === numberOfPages) {
@@ -718,8 +728,13 @@ export const useGeneratePdf = (
       });
 
       try {
-        const pdfSink = createPdfSink();
+        // Still in the click: on the web this opens the save picker, which
+        // the browser only allows while the click counts as user activation.
+        const pdfSink = createPdfSink(pdfName);
         sink = pdfSink;
+        void pdfSink.opened?.then((opened) => {
+          if (!opened) stop();
+        });
         for (let i = 0; i < maxWorkers; i++) {
           startNextWorker(pdfSink);
         }

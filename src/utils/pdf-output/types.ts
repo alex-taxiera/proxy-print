@@ -13,8 +13,17 @@ export type PdfFinishOptions = {
  * is made, and `finish` turns them into the file the user keeps.
  */
 export type PdfSink = {
-  /** One generated page; `index` counts from 0. */
-  addPage(index: number, page: Blob): Promise<void>;
+  /**
+   * Settles once the sink knows where the file goes: false if the user
+   * cancelled the save dialog, so the export can stop at once. Absent where
+   * the file's destination is chosen at the end.
+   */
+  opened?: Promise<boolean>;
+  /**
+   * One generated page, a PDF of its own; `index` counts from 0. The sink
+   * takes the bytes over: don't use them afterwards.
+   */
+  addPage(index: number, page: Uint8Array<ArrayBuffer>): Promise<void>;
   /**
    * Writes the document. Resolves once it is saved, or the user cancelled
    * the save dialog.

@@ -123,14 +123,21 @@ importer reads the manifest, not the filename — so those did get renamed.
   copy of its example: change both together.
 - **Downloads go through `downloadBlob`.** On desktop it opens a save dialog
   and writes the file; don't create blob anchors elsewhere.
-- **PDF export has no size limit on desktop.** `useGeneratePdf` hands each
-  worker's page to a sink (`src/utils/pdf-output/`). The web sink merges them
-  with pdf-lib and splits the output at about 1 GB. The desktop sink
-  (`src/desktop/pdf-job.ts`) sends each page to `src-tauri/src/pdf_job.rs`
-  as soon as it's made. That side shows the save dialog itself and merges the
-  pages into one PDF, streaming it to disk. Both carry the layout manifest the
-  same way: the desktop sends it as a PDF without pages (`buildManifestHead`),
-  and the merged document keeps that PDF's catalog entries.
+- **PDF export streams to disk.** `useGeneratePdf` hands each worker's page
+  (its bytes, transferred: never a Blob, see below) to a sink
+  (`src/utils/pdf-output/`). The desktop sink (`src/desktop/pdf-job.ts`)
+  sends each page to `src-tauri/src/pdf_job.rs` as soon as it's made. That
+  side shows the save dialog itself and merges the pages into one PDF,
+  streaming it to disk. On the web, `stream-sink.ts` does the same merge in
+  `pdf-stream-writer.ts`, writing to a file the user picks (Chrome, Edge) or
+  to the site's own storage (OPFS) that is then downloaded (Firefox, Safari
+  26+), per `file-targets.ts`. The picker opens as the sink is created, so it
+  must be created in the Generate click. Only where neither works does
+  `web-sink.ts` merge in memory with pdf-lib, splitting at about 512 MB. All
+  carry the layout manifest the same way: a PDF without pages
+  (`buildManifestHead`) whose catalog entries the merged document keeps.
+  Large exports used to die with `NotReadableError`: Chrome keeps Blobs in a
+  store of their own, and a Blob made once that store is full can't be read.
 - **`tauri dev` is not the shipped app.** It loads the Vite dev server, so the
   CSP in `tauri.conf.json` isn't applied and the `/cdn-images` proxy is in
   play. Check CSP-sensitive things (WASM, workers, TensorFlow.js, new remote
