@@ -1,6 +1,5 @@
-import JSZip from "jszip";
-
 import { Settings } from "@/context/SettingsContext";
+import { blobSink, type ByteSink } from "@/utils/byte-sink";
 
 import {
   BundleCardBack,
@@ -11,6 +10,7 @@ import {
   DistributiveOmit,
   FORMAT_VERSION,
 } from "./schema";
+import { ZipWriter } from "./zip-writer";
 
 export type BundleImageInput = {
   id: string;
@@ -52,21 +52,18 @@ const extensionFromMimeType = (mimeType: string) => {
   return ext ? `.${ext}` : "";
 };
 
-// JSZip's Blob handling depends on browser-only feature detection (FileReader
-// etc.), so file contents are always added as ArrayBuffer, which every
-// environment (browser + Node/vitest) supports identically.
-const addFile = async (zip: JSZip, path: string, blob: Blob) => {
-  zip.file(path, await blob.arrayBuffer());
-};
-
-export const buildBundle = async (input: BuildBundleInput): Promise<Blob> => {
-  const zip = new JSZip();
+/**
+ * Writes a bundle to `sink` as it is built, reading each image as it goes,
+ * so a project with gigabytes of images never sits in memory whole.
+ */
+export const writeBundle = async (input: BuildBundleInput, sink: ByteSink) => {
+  const zip = new ZipWriter(sink);
   const images: Record<string, BundleImageRef> = {};
 
   for (const image of input.images) {
     if (image.blob) {
       const path = `images/${image.id}${extensionFromMimeType(image.ref.mimeType)}`;
-      await addFile(zip, path, image.blob);
+      await zip.addFile(path, image.blob);
       images[image.id] = { ...image.ref, path };
     } else {
       images[image.id] = { ...image.ref };
@@ -78,7 +75,7 @@ export const buildBundle = async (input: BuildBundleInput): Promise<Blob> => {
     let basePdf: BundlePreset["basePdf"] = null;
     if (preset.basePdf) {
       const path = `presets/${index}/base.pdf`;
-      zip.file(path, preset.basePdf.bytes);
+      await zip.addFile(path, preset.basePdf.bytes);
       basePdf = {
         name: preset.basePdf.name,
         pageCount: preset.basePdf.pageCount,
@@ -91,7 +88,7 @@ export const buildBundle = async (input: BuildBundleInput): Promise<Blob> => {
       if (preset.defaultCardBack.kind === "local") {
         const cardBack = preset.defaultCardBack;
         const path = `presets/${index}/card-back${extensionFromMimeType(cardBack.mimeType)}`;
-        await addFile(zip, path, cardBack.blob);
+        await zip.addFile(path, cardBack.blob);
         defaultCardBack = {
           kind: "local",
           hash: cardBack.hash,
@@ -126,11 +123,15 @@ export const buildBundle = async (input: BuildBundleInput): Promise<Blob> => {
     images,
   };
 
-  zip.file("manifest.json", JSON.stringify(manifest));
+  await zip.addFile("manifest.json", JSON.stringify(manifest));
+  await zip.finish();
+};
 
-  const arrayBuffer = await zip.generateAsync({
-    type: "arraybuffer",
-    compression: "STORE",
-  });
-  return new Blob([arrayBuffer], { type: "application/zip" });
+export const BUNDLE_MIME_TYPE = "application/zip";
+
+/** The whole bundle as a Blob, where it is small enough to hold. */
+export const buildBundle = async (input: BuildBundleInput): Promise<Blob> => {
+  const { sink, toBlob } = blobSink();
+  await writeBundle(input, sink);
+  return toBlob(BUNDLE_MIME_TYPE);
 };

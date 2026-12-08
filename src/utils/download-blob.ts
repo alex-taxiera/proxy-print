@@ -2,8 +2,36 @@ import * as Sentry from "@sentry/react";
 
 import { toaster } from "@/components/ui/toaster";
 
-import { saveBlobToDisk } from "@/desktop/save-file";
+import { saveBlobToDisk, saveToDisk } from "@/desktop/save-file";
 import { IS_DESKTOP } from "@/desktop/window";
+import { blobSink, type ByteSink } from "@/utils/byte-sink";
+
+/** How long a download's object URL outlives the click. */
+const REVOKE_DELAY_MS = 60_000;
+
+/** A desktop save failed: report it, and tell the user. */
+const reportSaveFailure = (
+  error: unknown,
+  fileName: string,
+  fileSize?: number,
+) => {
+  const message = error instanceof Error ? error.message : String(error);
+  // Tauri rejects with plain strings, so wrap them for a stack and a stable
+  // issue in Sentry.
+  Sentry.captureException(
+    new Error(`Couldn't save file: ${message}`, { cause: error }),
+    {
+      tags: { "file.extension": /\.([a-z0-9]+)$/i.exec(fileName)?.[1] },
+      extra: { fileSize },
+    },
+  );
+  toaster.create({
+    type: "error",
+    title: `Couldn't save ${fileName}`,
+    description: message,
+  });
+  return false;
+};
 
 /**
  * Hands a file to the user: a browser download, or on desktop a save dialog
@@ -14,9 +42,6 @@ import { IS_DESKTOP } from "@/desktop/window";
  * The browser gives no signal for a download, so on the web this resolves to
  * true as soon as the download starts.
  */
-/** How long a download's object URL outlives the click. */
-const REVOKE_DELAY_MS = 60_000;
-
 export const downloadBlob = async (
   blob: Blob,
   fileName: string,
@@ -27,22 +52,7 @@ export const downloadBlob = async (
     try {
       return await saveBlobToDisk(blob, fileName);
     } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : String(error);
-      // Tauri rejects with plain strings, so wrap them for a stack and a
-      // stable issue in Sentry.
-      Sentry.captureException(
-        new Error(`Couldn't save file: ${message}`, { cause: error }),
-        {
-          tags: { "file.extension": /\.([a-z0-9]+)$/i.exec(fileName)?.[1] },
-          extra: { fileSize: blob.size },
-        },
-      );
-      toaster.create({
-        type: "error",
-        title: `Couldn't save ${fileName}`,
-        description: message,
-      });
-      return false;
+      return reportSaveFailure(error, fileName, blob.size);
     }
   }
 
@@ -55,4 +65,29 @@ export const downloadBlob = async (
   // whose URL is already gone: likeliest for a large file.
   setTimeout(() => URL.revokeObjectURL(url), REVOKE_DELAY_MS);
   return true;
+};
+
+/**
+ * Like `downloadBlob`, for a file `write` makes as it goes. On desktop the
+ * save dialog comes first and the bytes stream straight to the chosen file,
+ * so a file of any size is never held whole; failures there are toasted and
+ * reported, and resolve to false. On the web the bytes are gathered into a
+ * Blob for the download, and a failure in `write` rejects.
+ */
+export const saveFile = async (
+  fileName: string,
+  type: string,
+  write: (sink: ByteSink) => Promise<void>,
+): Promise<boolean> => {
+  if (IS_DESKTOP) {
+    try {
+      return await saveToDisk(fileName, write);
+    } catch (error: unknown) {
+      return reportSaveFailure(error, fileName);
+    }
+  }
+
+  const { sink, toBlob } = blobSink();
+  await write(sink);
+  return downloadBlob(toBlob(type), fileName);
 };

@@ -121,8 +121,13 @@ importer reads the manifest, not the filename — so those did get renamed.
   (`docs/print-jobs.md` in its repo), and
   `src-tauri/tests/fixtures/print-job-v1.cardanvil-print` is a byte-identical
   copy of its example: change both together.
-- **Downloads go through `downloadBlob`.** On desktop it opens a save dialog
-  and writes the file; don't create blob anchors elsewhere.
+- **Downloads go through `downloadBlob`, or `saveFile` for a file made as it
+  is written** (both in `src/utils/download-blob.ts`). On desktop they open a
+  save dialog and stream the file to `src-tauri/src/save_file.rs` a few
+  megabytes at a time; never send a whole file over IPC in one call. Don't
+  create blob anchors elsewhere. Preset and project bundles are written with
+  `ZipWriter` (`src/utils/transfer/zip-writer.ts`), which streams and writes
+  Zip64 past 4 GiB, rather than JSZip's in-memory `generateAsync`.
 - **PDF export streams to disk.** `useGeneratePdf` hands each worker's page
   (its bytes, transferred: never a Blob, see below) to a sink
   (`src/utils/pdf-output/`). The desktop sink (`src/desktop/pdf-job.ts`)

@@ -27,13 +27,9 @@ import {
   type PDFContext,
 } from "pdf-lib";
 
-/** Where the bytes go. Writes are awaited one at a time, in order. */
-export type ByteSink = {
-  write(bytes: Uint8Array<ArrayBuffer>): Promise<void>;
-};
+import { ChunkedWriter, type ByteSink } from "@/utils/byte-sink";
 
-/** Small writes are gathered into chunks about this size. */
-const CHUNK_BYTES = 4 * 1024 * 1024;
+export type { ByteSink };
 
 /** Catalog and page tree of the merged file; the rest are numbered after. */
 const CATALOG_NUMBER = 1;
@@ -44,39 +40,6 @@ const OFFSET_BYTES = 5;
 const MAX_OFFSET = 2 ** (8 * OFFSET_BYTES);
 
 const encoder = new TextEncoder();
-
-/** Counts what has gone out, for the xref, and gathers small writes. */
-class CountingWriter {
-  written = 0;
-  private chunk = new Uint8Array(CHUNK_BYTES);
-  private used = 0;
-
-  constructor(private readonly sink: ByteSink) {}
-
-  async write(bytes: Uint8Array<ArrayBuffer>) {
-    this.written += bytes.length;
-    if (bytes.length >= CHUNK_BYTES) {
-      // An image's bytes: send them as they are, without a copy.
-      await this.flush();
-      await this.sink.write(bytes);
-      return;
-    }
-    if (this.used + bytes.length > CHUNK_BYTES) await this.flush();
-    this.chunk.set(bytes, this.used);
-    this.used += bytes.length;
-  }
-
-  writeText(text: string) {
-    return this.write(encoder.encode(text));
-  }
-
-  async flush() {
-    if (this.used === 0) return;
-    const full = this.chunk.slice(0, this.used);
-    this.used = 0;
-    await this.sink.write(full);
-  }
-}
 
 /** An object's bytes as pdf-lib would write them. */
 const serialize = (object: PDFObject) => {
@@ -175,14 +138,14 @@ class Copier {
 
 /** A writer for one merged PDF. Add documents in order, then finish once. */
 export class PdfStreamWriter {
-  private readonly out: CountingWriter;
+  private readonly out: ChunkedWriter;
   /** Byte offset of each object, by number; 0 until it is written. */
   private readonly offsets: number[] = [0, 0, 0];
   private readonly kids: PDFRef[] = [];
   private started = false;
 
   constructor(sink: ByteSink) {
-    this.out = new CountingWriter(sink);
+    this.out = new ChunkedWriter(sink);
   }
 
   /** Pages written so far. */
