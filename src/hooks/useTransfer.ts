@@ -16,16 +16,17 @@ import {
   PresetData,
   useSettingsStore,
 } from "@/store/settingsStore";
-import { downloadBlob } from "@/utils/download-blob";
+import { saveFile } from "@/utils/download-blob";
 import {
   hydrateImageQueryData,
   persistImageQueryData,
 } from "@/utils/imageQueryCache";
 import {
   BundleImageInput,
-  buildBundle,
+  BUNDLE_MIME_TYPE,
   BundlePresetInput,
   BundleProjectInput,
+  writeBundle,
 } from "@/utils/transfer/build-bundle";
 import { bundleImageId } from "@/utils/transfer/image-id";
 import { ParsedBundle, parseBundle } from "@/utils/transfer/parse-bundle";
@@ -106,12 +107,13 @@ export function useTransfer() {
       });
     }
 
-    const blob = await buildBundle({ presets: presetInputs, images: [] });
     const fileName =
       presetInputs.length === 1
         ? `print-my-proxy-preset-${presetInputs[0].name}.zip`
         : `print-my-proxy-presets.zip`;
-    await downloadBlob(blob, fileName);
+    await saveFile(fileName, BUNDLE_MIME_TYPE, (sink) =>
+      writeBundle({ presets: presetInputs, images: [] }, sink),
+    );
   };
 
   const exportProjects = async (names: string[], includeSettings: boolean) => {
@@ -152,16 +154,18 @@ export function useTransfer() {
       projectInputs.push({ name, slots });
     }
 
-    const blob = await buildBundle({
+    const bundle = {
       projects: projectInputs,
       settings: includeSettings ? useSettingsStore.getState().settings : null,
       images: Array.from(imageInputs.values()),
-    });
+    };
     const fileName =
       projectInputs.length === 1
         ? `print-my-proxy-project-${projectInputs[0].name}.zip`
         : `print-my-proxy-projects.zip`;
-    await downloadBlob(blob, fileName);
+    await saveFile(fileName, BUNDLE_MIME_TYPE, (sink) =>
+      writeBundle(bundle, sink),
+    );
   };
 
   const prepareImport = async (file: File): Promise<ImportPreview> => {
