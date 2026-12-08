@@ -135,3 +135,20 @@ export const buildBundle = async (input: BuildBundleInput): Promise<Blob> => {
   await writeBundle(input, sink);
   return toBlob(BUNDLE_MIME_TYPE);
 };
+
+/**
+ * Roughly how many bytes `writeBundle` will write: the files it carries,
+ * without the few bytes of zip headers and manifest around them. Enough to
+ * show progress against.
+ */
+export const bundleContentSize = (input: BuildBundleInput) => {
+  let size = 0;
+  for (const image of input.images) size += image.blob?.size ?? 0;
+  for (const preset of input.presets ?? []) {
+    size += preset.basePdf?.bytes.byteLength ?? 0;
+    if (preset.defaultCardBack?.kind === "local") {
+      size += preset.defaultCardBack.blob.size;
+    }
+  }
+  return size;
+};

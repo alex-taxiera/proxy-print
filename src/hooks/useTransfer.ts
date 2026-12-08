@@ -16,21 +16,19 @@ import {
   PresetData,
   useSettingsStore,
 } from "@/store/settingsStore";
-import { saveFile } from "@/utils/download-blob";
 import {
   hydrateImageQueryData,
   persistImageQueryData,
 } from "@/utils/imageQueryCache";
 import {
   BundleImageInput,
-  BUNDLE_MIME_TYPE,
   BundlePresetInput,
   BundleProjectInput,
-  writeBundle,
 } from "@/utils/transfer/build-bundle";
 import { bundleImageId } from "@/utils/transfer/image-id";
 import { ParsedBundle, parseBundle } from "@/utils/transfer/parse-bundle";
 import { resolveNameCollisions } from "@/utils/transfer/resolve-name-collisions";
+import { saveBundle } from "@/utils/transfer/save-bundle";
 
 export type ImportPreview = ParsedBundle & {
   presetNameMap: Map<string, string>;
@@ -59,12 +57,28 @@ export function useTransfer() {
   };
 
   const exportPresets = async (names: string[]) => {
-    const presetInputs: BundlePresetInput[] = [];
+    const exported = names.filter((name) => presets[name]);
+    if (exported.length === 0) return;
+    const fileName =
+      exported.length === 1
+        ? `print-my-proxy-preset-${exported[0]}.zip`
+        : `print-my-proxy-presets.zip`;
+    const title =
+      exported.length === 1
+        ? "Exporting preset"
+        : `Exporting ${exported.length} presets`;
 
-    for (const name of names) {
-      const preset = presets[name];
-      if (!preset) continue;
+    await saveBundle(fileName, title, () => ({
+      presets: exported.map((name) => toPresetInput(name, presets[name])),
+      images: [],
+    }));
+  };
 
+  const toPresetInput = (
+    name: string,
+    preset: PresetData,
+  ): BundlePresetInput => {
+    {
       let defaultCardBack: BundlePresetInput["defaultCardBack"] = null;
       if (preset.defaultCardBack) {
         if ("file" in preset.defaultCardBack) {
@@ -93,7 +107,7 @@ export function useTransfer() {
 
       const basePdf = preset.basePdfId ? basePdfs[preset.basePdfId] : null;
 
-      presetInputs.push({
+      return {
         name,
         settings: preset.settings,
         basePdf: basePdf
@@ -104,19 +118,28 @@ export function useTransfer() {
             }
           : null,
         defaultCardBack,
-      });
+      };
     }
-
-    const fileName =
-      presetInputs.length === 1
-        ? `print-my-proxy-preset-${presetInputs[0].name}.zip`
-        : `print-my-proxy-presets.zip`;
-    await saveFile(fileName, BUNDLE_MIME_TYPE, (sink) =>
-      writeBundle({ presets: presetInputs, images: [] }, sink),
-    );
   };
 
   const exportProjects = async (names: string[], includeSettings: boolean) => {
+    const exported = names.filter((name) => projects[name]);
+    if (exported.length === 0) return;
+    const fileName =
+      exported.length === 1
+        ? `print-my-proxy-project-${exported[0]}.zip`
+        : `print-my-proxy-projects.zip`;
+    const title =
+      exported.length === 1
+        ? "Exporting project"
+        : `Exporting ${exported.length} projects`;
+
+    await saveBundle(fileName, title, () =>
+      collectProjects(exported, includeSettings),
+    );
+  };
+
+  const collectProjects = async (names: string[], includeSettings: boolean) => {
     const projectInputs: BundleProjectInput[] = [];
     const imageInputs = new Map<string, BundleImageInput>();
 
@@ -154,18 +177,11 @@ export function useTransfer() {
       projectInputs.push({ name, slots });
     }
 
-    const bundle = {
+    return {
       projects: projectInputs,
       settings: includeSettings ? useSettingsStore.getState().settings : null,
       images: Array.from(imageInputs.values()),
     };
-    const fileName =
-      projectInputs.length === 1
-        ? `print-my-proxy-project-${projectInputs[0].name}.zip`
-        : `print-my-proxy-projects.zip`;
-    await saveFile(fileName, BUNDLE_MIME_TYPE, (sink) =>
-      writeBundle(bundle, sink),
-    );
   };
 
   const prepareImport = async (file: File): Promise<ImportPreview> => {
