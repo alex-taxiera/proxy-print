@@ -210,15 +210,12 @@ self.onmessage = function (
       enqueue(async () => {
         try {
           const bytes = await docToSave.save();
-          const blob = new Blob([new Uint8Array(bytes)], {
-            type: "application/pdf",
-          });
-
-          self.postMessage({
-            type: "save",
-            success: true,
-            blob,
-          });
+          // Transferred, not wrapped in a Blob: Chrome keeps Blobs in a store
+          // of their own, and one made while that store is full can't be
+          // read, which broke large exports at the end.
+          self.postMessage({ type: "save", success: true, bytes }, [
+            bytes.buffer,
+          ]);
         } catch (error) {
           self.postMessage({
             type: "error",

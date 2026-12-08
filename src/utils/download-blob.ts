@@ -14,6 +14,9 @@ import { IS_DESKTOP } from "@/desktop/window";
  * The browser gives no signal for a download, so on the web this resolves to
  * true as soon as the download starts.
  */
+/** How long a download's object URL outlives the click. */
+const REVOKE_DELAY_MS = 60_000;
+
 export const downloadBlob = async (
   blob: Blob,
   fileName: string,
@@ -48,6 +51,8 @@ export const downloadBlob = async (
   a.href = url;
   a.download = fileName;
   a.click();
-  URL.revokeObjectURL(url);
+  // Firefox can start the download after click() returns, and fails one
+  // whose URL is already gone: likeliest for a large file.
+  setTimeout(() => URL.revokeObjectURL(url), REVOKE_DELAY_MS);
   return true;
 };

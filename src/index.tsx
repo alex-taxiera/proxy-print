@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 
 import { installExternalLinkHandler } from "@/desktop/open-external";
 import { windowFrame } from "@/desktop/window";
+import { removeExportFiles } from "@/utils/pdf-output/file-targets";
 import {
   isDndKitPointerCaptureError,
   isInjectedPageScriptError,
@@ -86,6 +87,10 @@ if (frame !== "browser") {
   // Sizes the title bar and keeps dialogs clear of it (see theme.ts).
   document.documentElement.dataset.windowFrame = frame;
   installExternalLinkHandler();
+} else {
+  // A web export streams into the site's own storage where it can't pick a
+  // file; whatever the last one left there goes now.
+  void removeExportFiles();
 }
 
 // Before React touches the DOM, so translated pages can't crash a render.
