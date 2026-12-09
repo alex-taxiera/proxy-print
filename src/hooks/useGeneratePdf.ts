@@ -19,9 +19,11 @@ import {
 import { selectActiveBasePdf, useSettingsStore } from "@/store/settingsStore";
 import { APP_OUTDATED_MESSAGE, isAppOutdated } from "@/utils/app-outdated";
 import { invertHexColor } from "@/utils/invert-hex-color";
+import { isBlobReadable } from "@/utils/is-blob-readable";
 import { isOutOfMemoryError } from "@/utils/is-out-of-memory-error";
 import { buildPdfManifest } from "@/utils/pdf-manifest/schema";
 import { createPdfSink, type PdfSink } from "@/utils/pdf-output";
+import { PdfUserError } from "@/utils/pdf-user-error";
 import { progressEvents } from "@/utils/progress-events";
 import PdfWorker from "@/workers/pdf-worker?worker";
 
@@ -35,14 +37,6 @@ const doTimeout = (fn: () => void, timeout?: number) => {
     setTimeout(fn, timeout);
   }
 };
-
-/**
- * A failure the user can fix themselves (a layout that doesn't fit, say).
- * It is shown to them but not reported to Sentry.
- */
-export class PdfUserError extends Error {
-  name = "PdfUserError";
-}
 
 /** The site was deployed again while this page was open; a reload fixes it. */
 class AppOutdatedError extends PdfUserError {
@@ -305,6 +299,15 @@ export const useGeneratePdf = (
                 tempImg = await decodeImage(imageSrc);
               } catch (error) {
                 if (decode >= MAX_IMAGE_DECODES) {
+                  // The browser can lose the file behind a stored image (iOS
+                  // clears it when the device runs low on space). Only
+                  // adding the card again brings it back.
+                  if (!(await isBlobReadable(downloadableImageData.data))) {
+                    throw new PdfUserError(
+                      `The browser lost its stored copy of the image for "${getImageName(typedImage)}", which can happen when the device is low on space. Remove that card and add it again.`,
+                      { cause: error },
+                    );
+                  }
                   throw new Error(
                     `Couldn't read the image for "${getImageName(typedImage)}". Try removing and re-adding that card.`,
                     { cause: error },
