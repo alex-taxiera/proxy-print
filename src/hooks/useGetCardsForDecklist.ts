@@ -5,7 +5,10 @@ import { nanoid } from "nanoid";
 import { toaster } from "@/components/ui/toaster";
 
 import { DownloadableImage, ScryfallImageData } from "@/context/ImagesContext";
-import { scryfallClient } from "@/queries/scryfallClient";
+import {
+  scryfallClient,
+  ScryfallRateLimitError,
+} from "@/queries/scryfallClient";
 import {
   ScryfallCardsCollectionIdentifier,
   useScryfallCardsCollection,
@@ -271,13 +274,17 @@ export const useGetCardsForDecklist = () => {
   };
 };
 
-/** Tell the user a decklist import failed, reporting anything but outages. */
+/**
+ * Tell the user a decklist import failed, reporting anything but outages and
+ * rate limits.
+ */
 export const showDecklistImportError = (error: unknown) => {
   console.error("Decklist import failed", error);
   // fetch rejects with a TypeError when Scryfall can't be reached; that's
-  // the user's connection or Scryfall's uptime, not a bug to report.
+  // the user's connection or Scryfall's uptime, not a bug to report. Nor is
+  // Scryfall asking the user to slow down.
   const isNetworkError = error instanceof TypeError;
-  if (!isNetworkError) {
+  if (!isNetworkError && !(error instanceof ScryfallRateLimitError)) {
     Sentry.captureException(error);
   }
   toaster.create({
