@@ -15,6 +15,26 @@ let warnedStorageFull = false;
 const isQuotaError = (error: unknown) =>
   error instanceof Error && error.name === "QuotaExceededError";
 
+/**
+ * IndexedDB aborted the write without saying why. idb-keyval rejects with
+ * the transaction's error, which is null for such an abort; Safari does it,
+ * for one, when it drops the database connection. idb-keyval opens a new
+ * connection for the next call, which usually works.
+ */
+const isAbortWithoutReason = (error: unknown) =>
+  error == null || (error instanceof Error && error.name === "AbortError");
+
+/** The failure as an Error, so the report says what happened. */
+const asError = (error: unknown) =>
+  error instanceof Error
+    ? error
+    : new Error(
+        error == null
+          ? "IndexedDB aborted the settings write without giving a reason"
+          : "The settings write failed with a value that isn't an Error",
+        { cause: error },
+      );
+
 /** How full the site's storage is, for the report; never rejects. */
 const storageEstimate = async () => {
   try {
@@ -39,6 +59,16 @@ export async function writeSettings(name: string, value: unknown) {
     return;
   } catch (writeError) {
     error = writeError;
+  }
+
+  if (isAbortWithoutReason(error)) {
+    try {
+      await set(name, value);
+      warnedStorageFull = false;
+      return;
+    } catch (retryError) {
+      error = retryError;
+    }
   }
 
   if (isQuotaError(error)) {
@@ -84,6 +114,8 @@ export async function writeSettings(name: string, value: unknown) {
   }
   if (!reportedWriteFailure) {
     reportedWriteFailure = true;
-    Sentry.captureException(error, { extra: await storageEstimate() });
+    Sentry.captureException(asError(error), {
+      extra: await storageEstimate(),
+    });
   }
 }

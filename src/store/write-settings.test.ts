@@ -114,4 +114,29 @@ describe("writeSettings", () => {
     expect(mocks.toast).not.toHaveBeenCalled();
     expect(mocks.capture).toHaveBeenCalledOnce();
   });
+
+  it.each([
+    ["no error", null],
+    ["an AbortError", new DOMException("", "AbortError")],
+  ])("tries again when the write is aborted with %s", async (_, abort) => {
+    const writeSettings = await load();
+    mocks.set.mockRejectedValueOnce(abort).mockResolvedValueOnce();
+
+    await writeSettings("key", { a: 1 });
+
+    expect(mocks.set).toHaveBeenCalledTimes(2);
+    expect(mocks.capture).not.toHaveBeenCalled();
+  });
+
+  it("reports an abort without an error as an Error that says so", async () => {
+    const writeSettings = await load();
+    mocks.set.mockRejectedValue(null);
+
+    await writeSettings("key", 1);
+
+    expect(mocks.set).toHaveBeenCalledTimes(2);
+    const [reported] = mocks.capture.mock.calls[0] as [unknown];
+    expect(reported).toBeInstanceOf(Error);
+    expect((reported as Error).message).toMatch(/aborted/);
+  });
 });
