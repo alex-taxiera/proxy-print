@@ -35,24 +35,55 @@ export class ScryfallRateLimitError extends Error {
 }
 
 /**
- * Throttling utility for Scryfall API calls
- * Ensures a minimum delay between API requests to comply with rate limits
+ * Scryfall's rate limits (https://scryfall.com/docs/api/rate-limits): the gap
+ * each of these routes needs between two of its own requests. Each has its
+ * own limit, so a search doesn't hold up a collection lookup.
+ */
+const ROUTE_INTERVALS_MS: Record<string, number> = {
+  "/cards/search": 500,
+  "/cards/named": 500,
+  "/cards/random": 500,
+  "/cards/collection": 500,
+  "/cards/manifest": 6000,
+};
+
+/** Every other route: 10 a second, shared. */
+const DEFAULT_INTERVAL_MS = 100;
+
+/** The rate-limit bucket a URL's request counts against, and its gap. */
+export const getRateLimitBucket = (
+  url: string,
+): { bucket: string; intervalMs: number } => {
+  const { pathname } = new URL(url);
+  for (const [route, intervalMs] of Object.entries(ROUTE_INTERVALS_MS)) {
+    if (pathname === route || pathname.startsWith(`${route}/`)) {
+      return { bucket: route, intervalMs };
+    }
+  }
+  return { bucket: "default", intervalMs: DEFAULT_INTERVAL_MS };
+};
+
+/**
+ * Sends Scryfall requests no faster than its rate limits allow, one bucket
+ * per limit (see `ROUTE_INTERVALS_MS`).
  */
 export class ScryfallClient {
-  private lastCallTime = 0;
-  private readonly throttleDelay = 500; // 500ms delay between calls
+  /** The earliest each bucket's next request may go out. */
+  private readonly nextSlot = new Map<string, number>();
   /** When Scryfall may be called again after a 429. */
   private rateLimitedUntil = 0;
 
-  private async throttle() {
+  /**
+   * Waits for the URL's bucket to allow a request. Each caller reserves its
+   * slot before waiting, so callers that arrive together go out one interval
+   * apart rather than all at once.
+   */
+  private async throttle(url: string) {
+    const { bucket, intervalMs } = getRateLimitBucket(url);
     const now = Date.now();
-    const timeSinceLastCall = now - this.lastCallTime;
-
-    if (timeSinceLastCall < this.throttleDelay) {
-      await wait(this.throttleDelay - timeSinceLastCall);
-    }
-
-    this.lastCallTime = Date.now();
+    const slot = Math.max(now, this.nextSlot.get(bucket) ?? 0);
+    this.nextSlot.set(bucket, slot + intervalMs);
+    if (slot > now) await wait(slot - now);
   }
 
   /**
@@ -69,7 +100,7 @@ export class ScryfallClient {
     // The desktop app reaches Scryfall through Rust, not the webview.
     const send = IS_DESKTOP ? scryfallFetch : fetch;
     const request = async () => {
-      await this.throttle();
+      await this.throttle(url);
       if (Date.now() < this.rateLimitedUntil) {
         throw new ScryfallRateLimitError();
       }
