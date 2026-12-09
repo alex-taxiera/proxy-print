@@ -10,6 +10,7 @@
  * - Where neither works, the caller merges in memory as before.
  */
 import { downloadBlob } from "@/utils/download-blob";
+import { PdfUserError } from "@/utils/pdf-user-error";
 
 export type FileTarget = {
   /** Shown in Sentry: which of the two this export used. */
@@ -125,34 +126,49 @@ const opfsTarget = async (
 
   return {
     kind: "opfs",
-    write: async (bytes) => {
-      try {
-        await writable.write(bytes);
-      } catch (error) {
-        if (
-          error instanceof DOMException &&
-          error.name === "QuotaExceededError"
-        ) {
-          throw new Error(
-            "The PDF is bigger than your browser lets this site store. Lower Max DPI, turn on JPG conversion, or print fewer pages at once.",
-            { cause: error },
-          );
-        }
-        throw error;
-      }
-    },
+    write: (bytes) => explainStorageFailure(writable.write(bytes)),
     close: async () => {
-      await writable.close();
+      await explainStorageFailure(writable.close());
       // Read from disk as it downloads. Removed by the next export or the
       // next visit (see `removeExportFiles`): there's no telling when the
       // download is done with it.
-      await downloadBlob(await handle.getFile(), fileName);
+      await downloadBlob(
+        await explainStorageFailure(handle.getFile()),
+        fileName,
+      );
     },
     abort: async () => {
       await writable.abort().catch(() => undefined);
       await root.removeEntry(name).catch(() => undefined);
     },
   };
+};
+
+/**
+ * Says what the user can do when the site's storage gives out under a large
+ * PDF, rather than passing on the browser's bare error.
+ */
+const explainStorageFailure = async <T>(operation: Promise<T>): Promise<T> => {
+  try {
+    return await operation;
+  } catch (error) {
+    if (!(error instanceof DOMException)) throw error;
+    if (error.name === "QuotaExceededError") {
+      throw new PdfUserError(
+        "The PDF is bigger than your browser lets this site store. Lower Max DPI, turn on JPG conversion, or print fewer pages at once.",
+        { cause: error },
+      );
+    }
+    // Safari's word for a file it lost under the PDF, as iOS does when the
+    // device runs low on space.
+    if (error.name === "NotReadableError") {
+      throw new PdfUserError(
+        "Your browser couldn't keep the PDF in storage while saving it, which usually means the device is low on space. Free some up, lower Max DPI or turn on JPG conversion, or print fewer pages at once.",
+        { cause: error },
+      );
+    }
+    throw error;
+  }
 };
 
 /**
