@@ -68,17 +68,21 @@ export const getRateLimitBucket = (
  * per limit (see `ROUTE_INTERVALS_MS`).
  */
 export class ScryfallClient {
-  /** The earliest each bucket's next request may go out. */
+  /**
+   * Each bucket's queue, as the time its next free slot opens: the end of
+   * the queue. Joining it takes that slot and moves the end one interval on.
+   */
   private readonly nextSlot = new Map<string, number>();
   /** When Scryfall may be called again after a 429. */
   private rateLimitedUntil = 0;
 
   /**
-   * Waits for the URL's bucket to allow a request. Each caller reserves its
-   * slot before waiting, so callers that arrive together go out one interval
-   * apart rather than all at once.
+   * Joins the URL's bucket queue and resolves when this request's turn comes.
+   * The slot is taken synchronously, before any waiting, so requests made at
+   * the same moment line up in the order they were made, one interval apart:
+   * three searches at once go out at 0, 500 and 1000 ms.
    */
-  private async throttle(url: string) {
+  private async waitForTurn(url: string) {
     const { bucket, intervalMs } = getRateLimitBucket(url);
     const now = Date.now();
     const slot = Math.max(now, this.nextSlot.get(bucket) ?? 0);
@@ -100,7 +104,7 @@ export class ScryfallClient {
     // The desktop app reaches Scryfall through Rust, not the webview.
     const send = IS_DESKTOP ? scryfallFetch : fetch;
     const request = async () => {
-      await this.throttle(url);
+      await this.waitForTurn(url);
       if (Date.now() < this.rateLimitedUntil) {
         throw new ScryfallRateLimitError();
       }
