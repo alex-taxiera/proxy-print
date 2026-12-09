@@ -33,7 +33,7 @@ impl ScryfallClient {
     pub fn new(app_version: &str) -> Result<Self, reqwest::Error> {
         // Scryfall asks every client that isn't a browser to name itself.
         reqwest::Client::builder()
-            .user_agent(format!("CardReaderLive/{app_version}"))
+            .user_agent(format!("PrintMyProxy/{app_version}"))
             .timeout(Duration::from_secs(30))
             .connect_timeout(Duration::from_secs(10))
             .redirect(reqwest::redirect::Policy::limited(3))
