@@ -92,10 +92,32 @@ const pickedFileTarget = async (
   }
   return {
     kind: "picked",
-    write: (bytes) => writable.write(bytes),
-    close: () => writable.close(),
+    write: (bytes) => explainPickedFileFailure(writable.write(bytes)),
+    close: () => explainPickedFileFailure(writable.close()),
     abort: () => writable.abort().catch(() => undefined),
   };
+};
+
+/**
+ * Says what the user can do when the file they picked goes missing as the PDF
+ * is written to it. Chromium writes to a temporary file beside it and moves
+ * that into place at the end; something else on the computer (a sync app,
+ * antivirus, the user) can move or delete either one first.
+ */
+const explainPickedFileFailure = async <T>(
+  operation: Promise<T>,
+): Promise<T> => {
+  try {
+    return await operation;
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "NotFoundError") {
+      throw new PdfUserError(
+        "The file the PDF was being saved to was moved or deleted while it was written, perhaps by a sync app or antivirus. Try again, or save it to a different folder.",
+        { cause: error },
+      );
+    }
+    throw error;
+  }
 };
 
 const opfsTarget = async (
