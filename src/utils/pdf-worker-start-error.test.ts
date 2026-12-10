@@ -11,9 +11,9 @@ describe("workerStartError", () => {
     expect(error.message).toBe("PDF Worker 1 failed to start");
   });
 
-  it("tells the user the device is short of memory once another worker has run", () => {
+  it("tells the user what to check once another worker has run", () => {
     const error = workerStartError(2, true);
     expect(error).toBeInstanceOf(PdfUserError);
-    expect(error.message).toMatch(/short of memory/);
+    expect(error.message).toMatch(/connection dropped/);
   });
 });
