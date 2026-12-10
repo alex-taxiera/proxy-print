@@ -99,10 +99,18 @@ const pickedFileTarget = async (
 };
 
 /**
- * Says what the user can do when the file they picked goes missing as the PDF
- * is written to it. Chromium writes to a temporary file beside it and moves
- * that into place at the end; something else on the computer (a sync app,
- * antivirus, the user) can move or delete either one first.
+ * Says what the user can do when the computer won't let the PDF be written
+ * to the file they picked. Chromium writes to a temporary file beside it and
+ * moves that into place at the end, and passes on the operating system's
+ * failures as these DOMExceptions:
+ *
+ * - `NotFoundError`: something else on the computer (a sync app, antivirus,
+ *   the user) moved or deleted either file first.
+ * - `QuotaExceededError`: the disk ran out of space. A picked file has no
+ *   browser quota; this is the disk itself.
+ * - `InvalidStateError`: the operating system refused the write or the move
+ *   for another reason, as Windows does when another program has the file
+ *   open (a PDF viewer showing the last export, say).
  */
 const explainPickedFileFailure = async <T>(
   operation: Promise<T>,
@@ -110,9 +118,22 @@ const explainPickedFileFailure = async <T>(
   try {
     return await operation;
   } catch (error) {
-    if (error instanceof DOMException && error.name === "NotFoundError") {
+    if (!(error instanceof DOMException)) throw error;
+    if (error.name === "NotFoundError") {
       throw new PdfUserError(
         "The file the PDF was being saved to was moved or deleted while it was written, perhaps by a sync app or antivirus. Try again, or save it to a different folder.",
+        { cause: error },
+      );
+    }
+    if (error.name === "QuotaExceededError") {
+      throw new PdfUserError(
+        "The disk you're saving the PDF to is full. Free some space, save it to a different drive, or make the PDF smaller: lower Max DPI, turn on JPG conversion, or print fewer pages at once.",
+        { cause: error },
+      );
+    }
+    if (error.name === "InvalidStateError") {
+      throw new PdfUserError(
+        "Your computer wouldn't let the PDF be written to the file you picked. If that file is open in another program, such as a PDF viewer, close it and try again, or save under a different name.",
         { cause: error },
       );
     }

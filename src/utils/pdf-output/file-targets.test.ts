@@ -71,21 +71,36 @@ const stubPicker = (failure: DOMException) => {
 };
 
 describe("openFileTarget in a file the user picked", () => {
-  it("explains the file going missing as something the user can fix", async () => {
-    stubPicker(
-      new DOMException(
-        "A requested file or directory could not be found at the time an operation was processed.",
-        "NotFoundError",
-      ),
-    );
-    const target = await openFileTarget("cards.pdf");
-    expect(target?.kind).toBe("picked");
+  // Chromium's messages for each, as Sentry received them.
+  it.each([
+    [
+      "NotFoundError",
+      "A requested file or directory could not be found at the time an operation was processed.",
+      /moved or deleted/,
+    ],
+    [
+      "QuotaExceededError",
+      "The operation failed because it would cause the application to exceed its storage quota.",
+      /disk you're saving the PDF to is full/,
+    ],
+    [
+      "InvalidStateError",
+      "An operation that depends on state cached in an interface object was made but the state had changed since it was read from disk.",
+      /open in another program/,
+    ],
+  ])(
+    "explains a %s as something the user can fix",
+    async (name, browserMessage, message) => {
+      stubPicker(new DOMException(browserMessage, name));
+      const target = await openFileTarget("cards.pdf");
+      expect(target?.kind).toBe("picked");
 
-    const writing = target!.write(new Uint8Array(4));
-    await expect(writing).rejects.toBeInstanceOf(PdfUserError);
-    await expect(writing).rejects.toThrow(/moved or deleted/);
-    await expect(target!.close()).rejects.toBeInstanceOf(PdfUserError);
-  });
+      const writing = target!.write(new Uint8Array(4));
+      await expect(writing).rejects.toBeInstanceOf(PdfUserError);
+      await expect(writing).rejects.toThrow(message);
+      await expect(target!.close()).rejects.toBeInstanceOf(PdfUserError);
+    },
+  );
 
   it("passes on other failures as they are", async () => {
     const failure = new DOMException("Denied", "NotAllowedError");
