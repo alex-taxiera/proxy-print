@@ -24,6 +24,7 @@ import { isOutOfMemoryError } from "@/utils/is-out-of-memory-error";
 import { buildPdfManifest } from "@/utils/pdf-manifest/schema";
 import { createPdfSink, type PdfSink } from "@/utils/pdf-output";
 import { PdfUserError } from "@/utils/pdf-user-error";
+import { workerStartError } from "@/utils/pdf-worker-start-error";
 import { progressEvents } from "@/utils/progress-events";
 import PdfWorker from "@/workers/pdf-worker?worker";
 
@@ -88,6 +89,9 @@ export const useGeneratePdf = (
   const generatePdf = () =>
     new Promise<void>((resolve, reject) => {
       const liveWorkers = new Set<Worker>();
+      // Whether any worker in this export has answered, which proves the
+      // worker script loads here (see `workerStartError`).
+      let aWorkerStarted = false;
       // Created once generation starts; it holds the pages until they're saved.
       let sink: PdfSink | null = null;
 
@@ -584,6 +588,7 @@ export const useGeneratePdf = (
         ) => {
           if (settled) return;
           heardFrom = true;
+          aWorkerStarted = true;
           switch (e.data.type) {
             case "cardProcessed": {
               progress++;
@@ -687,7 +692,7 @@ export const useGeneratePdf = (
                   WORKER_RETRY_DELAY_MS,
                 );
               } else {
-                fail(new Error(`PDF Worker ${workerIndex} failed to start`));
+                fail(workerStartError(workerIndex, aWorkerStarted));
               }
             });
             return;
