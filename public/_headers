@@ -1,0 +1,7 @@
+# Cloudflare static asset headers. Without this, every file is served with
+# `max-age=0, must-revalidate`, so each PDF worker the app starts has to
+# reach the server before it can run, and a dropped connection mid-export
+# fails the PDF. Vite names everything under /assets/ by its content hash,
+# so those files never change and can be kept for good.
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
