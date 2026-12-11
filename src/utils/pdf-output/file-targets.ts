@@ -111,6 +111,9 @@ const pickedFileTarget = async (
  * - `InvalidStateError`: the operating system refused the write or the move
  *   for another reason, as Windows does when another program has the file
  *   open (a PDF viewer showing the last export, say).
+ * - `NoModificationAllowedError`: the operating system denied access: the
+ *   file is read-only, or the folder is one the browser may not write to,
+ *   as Windows' Controlled folder access makes Documents and Desktop.
  */
 const explainPickedFileFailure = async <T>(
   operation: Promise<T>,
@@ -134,6 +137,12 @@ const explainPickedFileFailure = async <T>(
     if (error.name === "InvalidStateError") {
       throw new PdfUserError(
         "Your computer wouldn't let the PDF be written to the file you picked. If that file is open in another program, such as a PDF viewer, close it and try again, or save under a different name.",
+        { cause: error },
+      );
+    }
+    if (error.name === "NoModificationAllowedError") {
+      throw new PdfUserError(
+        "Your computer didn't allow the browser to save to that folder or file. It may be read-only or protected, as Windows protects Documents and Desktop from browsers when Controlled folder access is on. Save it somewhere else, such as Downloads.",
         { cause: error },
       );
     }
