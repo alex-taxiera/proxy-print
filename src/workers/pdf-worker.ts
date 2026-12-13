@@ -229,3 +229,9 @@ self.onmessage = function (
     }
   }
 };
+
+// Tell the page the script loaded and ran. Without this a worker only speaks
+// once its first card is drawn, so a sibling that can't start in the first
+// seconds of an export looked like a broken script rather than a device that
+// couldn't spare another worker (see `workerStartError`).
+self.postMessage({ type: "ready" });

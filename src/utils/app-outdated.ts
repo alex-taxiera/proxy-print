@@ -13,26 +13,44 @@ const loadedEntry = () =>
         ?.getAttribute("src") ?? undefined);
 
 /**
- * Whether the site has been deployed again since this page loaded.
+ * What the site says about the build this page is running.
  *
- * A deploy removes the previous build's files, and the site answers a missing
- * file with index.html, so a page left open across a deploy can no longer load
- * its own workers or lazy chunks. The new index.html points at a different
- * entry script; that tells the two apart. Any doubt (offline, no entry found)
- * answers false, so callers fall back to their usual error.
+ * - `outdated`: the site has been deployed again since this page loaded. A
+ *   deploy removes the previous build's files, and the site answers a missing
+ *   file with index.html, so a page left open across a deploy can no longer
+ *   load its own workers or lazy chunks. The new index.html points at a
+ *   different entry script; that tells the two apart.
+ * - `current`: the site still serves this page's entry script.
+ * - `unreachable`: the request for the site never got an answer, so the
+ *   device is offline or its connection dropped.
+ * - `unknown`: no answer either way (a dev server, the desktop app, an error
+ *   status, or no entry script found).
  */
-export const isAppOutdated = async (
+export type AppVersionStatus =
+  | "outdated"
+  | "current"
+  | "unreachable"
+  | "unknown";
+
+export const checkAppVersion = async (
   entry: string | undefined = loadedEntry(),
   fetchPage: (url: string, init: RequestInit) => Promise<Response> = fetch,
-): Promise<boolean> => {
-  if (!entry) return false;
+): Promise<AppVersionStatus> => {
+  if (!entry) return "unknown";
+  let response: Response;
   try {
-    const response = await fetchPage("/", { cache: "no-store" });
-    if (!response.ok) return false;
-    const html = await response.text();
-    return !html.includes(`src="${entry}"`);
+    response = await fetchPage("/", { cache: "no-store" });
   } catch {
-    return false;
+    // fetch only rejects when no response came back at all.
+    return "unreachable";
+  }
+  if (!response.ok) return "unknown";
+  try {
+    const html = await response.text();
+    return html.includes(`src="${entry}"`) ? "current" : "outdated";
+  } catch {
+    // The connection dropped while the page was coming in.
+    return "unreachable";
   }
 };
 
