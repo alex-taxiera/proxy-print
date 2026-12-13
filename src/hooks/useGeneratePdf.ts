@@ -17,7 +17,7 @@ import {
   ImageQueryData,
 } from "@/queries/images";
 import { selectActiveBasePdf, useSettingsStore } from "@/store/settingsStore";
-import { APP_OUTDATED_MESSAGE, isAppOutdated } from "@/utils/app-outdated";
+import { APP_OUTDATED_MESSAGE, checkAppVersion } from "@/utils/app-outdated";
 import { invertHexColor } from "@/utils/invert-hex-color";
 import { isBlobReadable } from "@/utils/is-blob-readable";
 import { isOutOfMemoryError } from "@/utils/is-out-of-memory-error";
@@ -89,8 +89,8 @@ export const useGeneratePdf = (
   const generatePdf = () =>
     new Promise<void>((resolve, reject) => {
       const liveWorkers = new Set<Worker>();
-      // Whether any worker in this export has answered, which proves the
-      // worker script loads here (see `workerStartError`).
+      // Whether any worker in this export has loaded its script, which
+      // proves the worker script loads here (see `workerStartError`).
       let aWorkerStarted = false;
       // Created once generation starts; it holds the pages until they're saved.
       let sink: PdfSink | null = null;
@@ -587,8 +587,12 @@ export const useGeneratePdf = (
           }>,
         ) => {
           if (settled) return;
-          heardFrom = true;
           aWorkerStarted = true;
+          // Sent as soon as the script runs, before this worker has any
+          // work. Only work answered counts as hearing from it, so a worker
+          // that dies before its first card is still given another start.
+          if (e.data.type === "ready") return;
+          heardFrom = true;
           switch (e.data.type) {
             case "cardProcessed": {
               progress++;
@@ -677,8 +681,8 @@ export const useGeneratePdf = (
             cardsSent.delete(worker);
             // A page left open across a deploy asks for a worker script the
             // site no longer has, which no retry can fix.
-            void isAppOutdated().then((outdated) => {
-              if (outdated) {
+            void checkAppVersion().then((status) => {
+              if (status === "outdated") {
                 fail(new AppOutdatedError(APP_OUTDATED_MESSAGE));
               } else if (attempt < MAX_WORKER_STARTS) {
                 Sentry.addBreadcrumb({
@@ -692,7 +696,12 @@ export const useGeneratePdf = (
                   WORKER_RETRY_DELAY_MS,
                 );
               } else {
-                fail(workerStartError(workerIndex, aWorkerStarted));
+                fail(
+                  workerStartError(workerIndex, {
+                    anotherWorkerStarted: aWorkerStarted,
+                    offline: status === "unreachable",
+                  }),
+                );
               }
             });
             return;
