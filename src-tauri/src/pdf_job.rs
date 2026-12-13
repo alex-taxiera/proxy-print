@@ -431,7 +431,7 @@ pub fn merge_job(dir: &Path, page_count: u32, dest: &Path, on_page: impl FnMut(u
     result
 }
 
-fn part_path(dest: &Path) -> Result<PathBuf> {
+pub(crate) fn part_path(dest: &Path) -> Result<PathBuf> {
     let name = dest.file_name().ok_or("no file name")?;
     let mut part = name.to_os_string();
     part.push(".part");

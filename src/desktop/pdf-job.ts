@@ -23,9 +23,7 @@ export const createDesktopPdfSink = (): PdfSink => {
 
   return {
     addPage: (index, page) => {
-      const send = page
-        .arrayBuffer()
-        .then((buffer) => sendPart(String(index), new Uint8Array(buffer)));
+      const send = sendPart(String(index), page);
       // finish() reports a failed send itself, through its caller.
       sends.push(send.catch(() => undefined));
       return send;

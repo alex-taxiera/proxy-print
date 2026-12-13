@@ -23,6 +23,30 @@ describe("getDecklistIdentifier", () => {
     });
   });
 
+  it("looks a card up by name and set when its collector number is too long for Scryfall", () => {
+    expect(
+      getDecklistIdentifier({
+        quantity: 1,
+        name: "Brainstorm",
+        setCode: "EMA",
+        cardNumber: "12345678901",
+        originalLine: "1 Brainstorm (EMA) 12345678901",
+      }),
+    ).toEqual({
+      name: "Brainstorm",
+      set: "EMA",
+      collector_number: undefined,
+    });
+  });
+
+  it("ignores an Archidekt category after the set code", () => {
+    expect(identifierFor("1x Brainstorm (EMA) [Draw,Finisher]")).toEqual({
+      name: "Brainstorm",
+      set: "EMA",
+      collector_number: undefined,
+    });
+  });
+
   it("looks a card up by name when it has no set code", () => {
     expect(identifierFor("4 Counterspell")).toEqual({
       name: "Counterspell",

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { formatSize, groupInstallers } from "./assets";
+import { groupInstallers } from "./assets";
 import type { ReleaseAsset } from "./github";
 
 const asset = (name: string, size = 1): ReleaseAsset => ({
@@ -48,13 +48,5 @@ describe("groupInstallers", () => {
     ]);
 
     expect(grouped).toEqual({ windows: [], macos: [], linux: [] });
-  });
-});
-
-describe("formatSize", () => {
-  it("picks a readable unit", () => {
-    expect(formatSize(512)).toBe("512 B");
-    expect(formatSize(2048)).toBe("2 KB");
-    expect(formatSize(12.34 * 1024 ** 2)).toBe("12.3 MB");
   });
 });

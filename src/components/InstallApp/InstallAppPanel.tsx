@@ -10,12 +10,12 @@ import { Skeleton } from "@/components/ui/skeleton";
 
 import {
   DESKTOP_OSES,
-  formatSize,
   groupInstallers,
   type Installer,
   OS_LABEL,
 } from "@/desktop-release/assets";
 import { type Release, RELEASES_URL } from "@/desktop-release/github";
+import { formatSize } from "@/utils/format-size";
 import type { DesktopOs } from "@/utils/platform";
 
 export type ReleaseState =

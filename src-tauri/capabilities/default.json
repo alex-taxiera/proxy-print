@@ -10,9 +10,7 @@
     "core:window:allow-toggle-maximize",
     "core:window:allow-close",
     "core:window:allow-destroy",
-    "dialog:allow-save",
     "dialog:allow-message",
-    "fs:allow-write-file",
     {
       "identifier": "opener:allow-open-url",
       "allow": [{ "url": "https://*" }]

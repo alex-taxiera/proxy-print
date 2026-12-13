@@ -17,10 +17,14 @@ import {
   ImageQueryData,
 } from "@/queries/images";
 import { selectActiveBasePdf, useSettingsStore } from "@/store/settingsStore";
+import { APP_OUTDATED_MESSAGE, isAppOutdated } from "@/utils/app-outdated";
 import { invertHexColor } from "@/utils/invert-hex-color";
+import { isBlobReadable } from "@/utils/is-blob-readable";
 import { isOutOfMemoryError } from "@/utils/is-out-of-memory-error";
 import { buildPdfManifest } from "@/utils/pdf-manifest/schema";
 import { createPdfSink, type PdfSink } from "@/utils/pdf-output";
+import { PdfUserError } from "@/utils/pdf-user-error";
+import { workerStartError } from "@/utils/pdf-worker-start-error";
 import { progressEvents } from "@/utils/progress-events";
 import PdfWorker from "@/workers/pdf-worker?worker";
 
@@ -35,12 +39,9 @@ const doTimeout = (fn: () => void, timeout?: number) => {
   }
 };
 
-/**
- * A failure the user can fix themselves (a layout that doesn't fit, say).
- * It is shown to them but not reported to Sentry.
- */
-export class PdfUserError extends Error {
-  name = "PdfUserError";
+/** The site was deployed again while this page was open; a reload fixes it. */
+class AppOutdatedError extends PdfUserError {
+  name = "AppOutdatedError";
 }
 
 const toError = (error: unknown, fallback: string): Error =>
@@ -89,6 +90,18 @@ const POSITION_EPSILON = 0.01;
 const MAX_WORKER_STARTS = 2;
 const WORKER_RETRY_DELAY_MS = 1000;
 
+/** How many times a card's image may be decoded before giving up. */
+const MAX_IMAGE_DECODES = 2;
+
+/** Decode `src` into a fresh image element; rejects if the browser can't. */
+const decodeImage = (src: string) =>
+  new Promise<HTMLImageElement>((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error("The browser couldn't decode it"));
+    img.src = src;
+  });
+
 export const useGeneratePdf = (
   contentRef: React.RefObject<HTMLElement | null>,
 ) => {
@@ -105,6 +118,9 @@ export const useGeneratePdf = (
   const generatePdf = () =>
     new Promise<void>((resolve, reject) => {
       const liveWorkers = new Set<Worker>();
+      // Whether any worker in this export has answered, which proves the
+      // worker script loads here (see `workerStartError`).
+      let aWorkerStarted = false;
       // Created once generation starts; it holds the pages until they're saved.
       let sink: PdfSink | null = null;
 
@@ -130,6 +146,16 @@ export const useGeneratePdf = (
               )
             : toError(error, "PDF generation failed"),
         );
+      };
+      // The user called it off (cancelled the save dialog): nothing to report.
+      const stop = () => {
+        if (settled) return;
+        settled = true;
+        liveWorkers.forEach((worker) => worker.terminate());
+        liveWorkers.clear();
+        sink?.cancel();
+        finish();
+        resolve();
       };
 
       // read settings
@@ -293,21 +319,43 @@ export const useGeneratePdf = (
         if (typedImage && downloadableImageData) {
           const imageSrc = URL.createObjectURL(downloadableImageData.data);
 
-          // Create a new image element to get natural dimensions
-          const tempImg = new Image();
+          // Decoded into an image element to get natural dimensions
+          let tempImg: HTMLImageElement | undefined;
 
           try {
-            await new Promise<void>((resolve, reject) => {
-              tempImg.onload = () => resolve();
-              tempImg.onerror = () => {
-                reject(
-                  new Error(
+            // A decode fails when the browser is short of memory, as it can
+            // be mid-run while other pages are built and merged, even though
+            // the image itself is fine. Give it a moment and decode it again
+            // before failing the whole PDF over it.
+            for (let decode = 1; !tempImg; decode++) {
+              try {
+                tempImg = await decodeImage(imageSrc);
+              } catch (error) {
+                if (decode >= MAX_IMAGE_DECODES) {
+                  // The browser can lose the file behind a stored image (iOS
+                  // clears it when the device runs low on space). Only
+                  // adding the card again brings it back.
+                  if (!(await isBlobReadable(downloadableImageData.data))) {
+                    throw new PdfUserError(
+                      `The browser lost its stored copy of the image for "${getImageName(typedImage)}", which can happen when the device is low on space. Remove that card and add it again.`,
+                      { cause: error },
+                    );
+                  }
+                  throw new Error(
                     `Couldn't read the image for "${getImageName(typedImage)}". Try removing and re-adding that card.`,
-                  ),
+                    { cause: error },
+                  );
+                }
+                Sentry.addBreadcrumb({
+                  category: "pdf",
+                  message: `Couldn't decode card ${relativeIndex}'s image, retrying`,
+                  level: "warning",
+                });
+                await new Promise((resolve) =>
+                  setTimeout(resolve, WORKER_RETRY_DELAY_MS),
                 );
-              };
-              tempImg.src = imageSrc;
-            });
+              }
+            }
 
             const sourceWidth =
               (containerWidthMm / imgWidthMm) * tempImg.naturalWidth;
@@ -377,9 +425,11 @@ export const useGeneratePdf = (
           } finally {
             URL.revokeObjectURL(imageSrc);
             // Clear tempImg reference to help GC
-            tempImg.onload = null;
-            tempImg.onerror = null;
-            tempImg.src = "";
+            if (tempImg) {
+              tempImg.onload = null;
+              tempImg.onerror = null;
+              tempImg.src = "";
+            }
           }
         }
 
@@ -577,12 +627,13 @@ export const useGeneratePdf = (
             success: boolean;
             error?: string;
             errorStack?: string;
-            blob?: Blob;
+            bytes?: Uint8Array<ArrayBuffer>;
             event?: string;
           }>,
         ) => {
           if (settled) return;
           heardFrom = true;
+          aWorkerStarted = true;
           switch (e.data.type) {
             case "cardProcessed": {
               progress++;
@@ -611,12 +662,12 @@ export const useGeneratePdf = (
             case "save": {
               console.debug(
                 `PDF Worker ${workerIndex}: saved pdf size ${
-                  e.data.blob?.size
+                  e.data.bytes?.byteLength
                 }`,
               );
               worker.terminate();
               liveWorkers.delete(worker);
-              if (!e.data.blob) {
+              if (!e.data.bytes) {
                 fail(new Error(`PDF Worker ${workerIndex} returned no page`));
                 break;
               }
@@ -624,7 +675,7 @@ export const useGeneratePdf = (
               // couldn't hold it (Safari does this when memory runs low).
               // The worker that built it is gone now, and its memory with it,
               // so build the page once more before calling it out of memory.
-              if (e.data.blob.size === 0) {
+              if (e.data.bytes.byteLength === 0) {
                 if (attempt < MAX_WORKER_STARTS) {
                   progress -=
                     (cardsSent.get(worker) ?? 0) +
@@ -654,7 +705,7 @@ export const useGeneratePdf = (
                 startNextWorker(pdfSink);
               }
               // Worker indexes count from 1; pages from 0.
-              pdfSink.addPage(workerIndex - 1, e.data.blob).catch(fail);
+              pdfSink.addPage(workerIndex - 1, e.data.bytes).catch(fail);
               pagesDone++;
 
               if (pagesDone === numberOfPages) {
@@ -694,20 +745,31 @@ export const useGeneratePdf = (
           // Workers start mid-run as others finish, so give the page another
           // worker rather than throw away the pages already built.
           const failedToStart = !heardFrom && !e.message;
-          if (failedToStart && attempt < MAX_WORKER_STARTS) {
+          if (failedToStart) {
             worker.terminate();
             liveWorkers.delete(worker);
             progress -= cardsSent.get(worker) ?? 0;
             cardsSent.delete(worker);
-            Sentry.addBreadcrumb({
-              category: "pdf",
-              message: `PDF Worker ${workerIndex} failed to start, retrying`,
-              level: "warning",
+            // A page left open across a deploy asks for a worker script the
+            // site no longer has, which no retry can fix.
+            void isAppOutdated().then((outdated) => {
+              if (outdated) {
+                fail(new AppOutdatedError(APP_OUTDATED_MESSAGE));
+              } else if (attempt < MAX_WORKER_STARTS) {
+                Sentry.addBreadcrumb({
+                  category: "pdf",
+                  message: `PDF Worker ${workerIndex} failed to start, retrying`,
+                  level: "warning",
+                });
+                setTimeout(
+                  () =>
+                    startWorker(pdfSink, pageCards, workerIndex, attempt + 1),
+                  WORKER_RETRY_DELAY_MS,
+                );
+              } else {
+                fail(workerStartError(workerIndex, aWorkerStarted));
+              }
             });
-            setTimeout(
-              () => startWorker(pdfSink, pageCards, workerIndex, attempt + 1),
-              WORKER_RETRY_DELAY_MS,
-            );
             return;
           }
           // A worker ErrorEvent often carries no error object (a failed
@@ -716,9 +778,7 @@ export const useGeneratePdf = (
             e.error instanceof Error
               ? e.error
               : new Error(
-                  failedToStart
-                    ? `PDF Worker ${workerIndex} failed to start`
-                    : `PDF Worker ${workerIndex} crashed: ${e.message || "unknown error"}`,
+                  `PDF Worker ${workerIndex} crashed: ${e.message || "unknown error"}`,
                 ),
           );
         };
@@ -766,8 +826,13 @@ export const useGeneratePdf = (
       });
 
       try {
-        const pdfSink = createPdfSink();
+        // Still in the click: on the web this opens the save picker, which
+        // the browser only allows while the click counts as user activation.
+        const pdfSink = createPdfSink(pdfName);
         sink = pdfSink;
+        void pdfSink.opened?.then((opened) => {
+          if (!opened) stop();
+        });
         for (let i = 0; i < maxWorkers; i++) {
           startNextWorker(pdfSink);
         }
@@ -797,6 +862,10 @@ export const useGeneratePdf = (
         title: "Couldn't generate the PDF",
         description:
           error instanceof Error ? error.message : "Something went wrong.",
+        ...(error instanceof AppOutdatedError && {
+          duration: Infinity,
+          action: { label: "Reload", onClick: () => location.reload() },
+        }),
       });
     });
 };

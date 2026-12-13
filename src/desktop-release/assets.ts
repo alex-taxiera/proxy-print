@@ -114,11 +114,3 @@ export function groupInstallers(
   }
   return grouped;
 }
-
-const SIZE = new Intl.NumberFormat("en", { maximumFractionDigits: 1 });
-
-export function formatSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 ** 2) return `${SIZE.format(bytes / 1024)} KB`;
-  return `${SIZE.format(bytes / 1024 ** 2)} MB`;
-}

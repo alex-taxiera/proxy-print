@@ -14,6 +14,12 @@ export interface ParsedDecklist {
   errors: string[];
 }
 
+/** Bracketed categories and caret-delimited tags that deck builders export. */
+const DECK_BUILDER_LABELS = /\[[^\]]*\]|\^[^^]*\^/g;
+
+/** A foil marker standing on its own, like "*F*" or "★F★". */
+const FOIL_MARKER = /^[*★]F[*★]$/;
+
 /**
  * Parses a deck list text and combines duplicate cards
  * Handles various input formats including set codes, card numbers, and foil indicators
@@ -28,11 +34,17 @@ export const parseDecklist = (decklistText: string): ParsedDecklist => {
     const trimmedLine = line.trim();
     if (!trimmedLine) return;
 
+    // Deck builders add their own labels to exported lines, such as
+    // Archidekt's categories ("[Draw,Finisher]") and tags ("^Have,#37d67a^").
+    // They aren't part of the card's name, set or number.
+    const cardText = trimmedLine.replace(DECK_BUILDER_LABELS, " ").trim();
+    if (!cardText) return;
+
     try {
       // Parse the line: "1 Red Dragon" or "1 Red Dragon (SET) 123" or "1 Red Dragon (SET) 123★ *F*"
       // Also handles: "Red Dragon" or "Red Dragon (SET) 123" (assumes quantity 1)
       // Use a more robust parsing approach
-      const parts = trimmedLine.split(/\s+/);
+      const parts = cardText.split(/\s+/);
       if (parts.length < 1) {
         errors.push(`Line ${lineIndex + 1}: Invalid format - "${trimmedLine}"`);
         return;
@@ -80,9 +92,10 @@ export const parseDecklist = (decklistText: string): ParsedDecklist => {
           part.length <= 6
         ) {
           setCode = part.slice(1, -1);
-          // Next part might be card number
-          if (i + 1 < remainingParts.length) {
-            cardNumber = remainingParts[i + 1];
+          // Next part might be card number, unless it's the foil marker
+          const nextPart = remainingParts[i + 1];
+          if (nextPart !== undefined && !FOIL_MARKER.test(nextPart)) {
+            cardNumber = nextPart;
           }
           break;
         }

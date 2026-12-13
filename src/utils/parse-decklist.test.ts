@@ -161,6 +161,51 @@ Counterspell`;
     });
   });
 
+  describe("deck builder labels", () => {
+    it("ignores an Archidekt category in place of a card number", () => {
+      const result = parseDecklist("1x Brainstorm (EMA) [Draw,Finisher]");
+
+      expect(result.cards[0]).toMatchObject({
+        name: "Brainstorm",
+        setCode: "EMA",
+        cardNumber: undefined,
+      });
+    });
+
+    it("ignores categories with spaces and tags after a card number", () => {
+      const result = parseDecklist(
+        "1x Sol Ring (CMM) 410 [Mana Rock,Ramp] ^Have,#37d67a^",
+      );
+
+      expect(result.cards[0]).toMatchObject({
+        name: "Sol Ring",
+        setCode: "CMM",
+        cardNumber: "410",
+      });
+    });
+
+    it("ignores a category on a card without a set code", () => {
+      const result = parseDecklist("1 Counterspell [Interaction]");
+
+      expect(result.cards[0].name).toBe("Counterspell");
+      expect(result.errors).toHaveLength(0);
+    });
+
+    it("skips a line that is only a category", () => {
+      const result = parseDecklist("[Commander]\n1 Atraxa, Praetors' Voice");
+
+      expect(result.cards).toHaveLength(1);
+      expect(result.errors).toHaveLength(0);
+    });
+
+    it("doesn't take a foil marker for a card number", () => {
+      const result = parseDecklist("1 Beast Whisperer (GRN) *F*");
+
+      expect(result.cards[0].cardNumber).toBeUndefined();
+      expect(result.cards[0].isFoil).toBe(true);
+    });
+  });
+
   describe("foil detection", () => {
     it("should detect foil indicators", () => {
       const input = "1 Beast Whisperer (PGRN) 123★ *F*";

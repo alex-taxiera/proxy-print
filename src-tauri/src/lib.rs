@@ -2,6 +2,7 @@ mod cardanvil_print;
 mod http;
 mod mpcfill;
 mod pdf_job;
+mod save_file;
 mod scryfall;
 
 use tauri::Manager;
@@ -63,7 +64,6 @@ pub fn run() {
 
     builder
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_opener::init())
         .register_asynchronous_uri_scheme_protocol(
             scryfall::IMAGE_SCHEME,
@@ -102,6 +102,10 @@ pub fn run() {
             pdf_job::pdf_job_add_part,
             pdf_job::pdf_job_finish,
             pdf_job::pdf_job_cancel,
+            save_file::save_file_open,
+            save_file::save_file_write,
+            save_file::save_file_close,
+            save_file::save_file_abort,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Print My Proxy");
