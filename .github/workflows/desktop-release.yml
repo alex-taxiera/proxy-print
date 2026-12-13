@@ -58,6 +58,7 @@ jobs:
       IS_RELEASE: ${{ github.ref_type == 'tag' }}
       VITE_SENTRY_ENV: ${{ github.event_name == 'push' && github.ref_type == 'branch' && 'staging' || 'production' }}
       VITE_SENTRY_DSN: ${{ secrets.VITE_SENTRY_DSN }}
+      SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
       VITE_CLOUDFLARE_ORIGINS: ${{ secrets.VITE_CLOUDFLARE_ORIGINS }}
 
     steps:

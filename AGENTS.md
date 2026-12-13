@@ -70,8 +70,10 @@ not rename these**:
 - `proxy-print/bundle` — the transfer bundle format literal in
   `src/utils/transfer/schema.ts` and `build-bundle.ts`. This is the
   compatibility contract with already-exported `.zip` bundles.
-- The Cloudflare Worker name in `wrangler.jsonc`, the Sentry org and project
-  slugs in `vite.config.ts`, the `package.json` name, and the GitHub repo slug.
+- The Cloudflare Worker name in `wrangler.jsonc`, the `package.json` name, the
+  `proxy-print@` prefix of Sentry release names (`src/utils/sentry-release.ts`),
+  and the GitHub repo slug. The Sentry org and project slugs in
+  `vite.config.ts` are `proxyprint` and `javascript-react`.
 - `com.printmyproxy.desktop` — the desktop app's `identifier` in
   `src-tauri/tauri.conf.json`. It locates the app's data directory, so changing
   it orphans every desktop user's IndexedDB. The updater `pubkey` beside it is
@@ -189,6 +191,12 @@ importer reads the manifest, not the filename — so those did get renamed.
   into that draft, and publishing the draft ships the desktop update. The
   `release` skill (`.claude/skills/release/`) walks through all of it, from
   notes to publishing. Don't bump the version in `package.json` by hand.
+- **Sentry releases are named by version.** A tag build is
+  `proxy-print@<version>`; every other build is a pre-release of the next
+  patch, `proxy-print@<next>-dev+<sha>` (`src/utils/sentry-release.ts`). Only
+  tag builds create the release with its commits, so a `Fixes <issue>` commit
+  resolves that issue in the version that ships it, and events from older
+  versions (tabs left open across a deploy) don't reopen it.
 - Every push to `trunk` also rebuilds the `desktop-beta` pre-release
   (`desktop-release.yml`), which the dev site's Install App dialog offers.
   The tag is shared with `BETA_TAG` in `src/desktop-release/github.ts`.
