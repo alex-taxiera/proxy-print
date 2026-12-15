@@ -128,6 +128,24 @@ describe("writeSettings", () => {
     expect(mocks.capture).not.toHaveBeenCalled();
   });
 
+  it("saves again when Safari deleted the database under the connection", async () => {
+    const writeSettings = await load();
+    mocks.set
+      .mockRejectedValueOnce(
+        new DOMException(
+          "Database deleted by request of the user",
+          "UnknownError",
+        ),
+      )
+      .mockResolvedValueOnce();
+
+    await writeSettings("key", { a: 1 });
+
+    expect(mocks.set).toHaveBeenCalledTimes(2);
+    expect(mocks.set).toHaveBeenLastCalledWith("key", { a: 1 });
+    expect(mocks.capture).not.toHaveBeenCalled();
+  });
+
   it("reports an abort without an error as an Error that says so", async () => {
     const writeSettings = await load();
     mocks.set.mockRejectedValue(null);
