@@ -49,6 +49,7 @@ import { useSettingsStore } from "@/store/settingsStore";
 import { renderCardImage } from "@/utils/card-image";
 import { getKeybindLabels } from "@/utils/keybind-labels";
 import { readPickedFile } from "@/utils/read-picked-file";
+import { reportPickedFileError } from "@/utils/report-picked-file-error";
 import { UpscaleMethod } from "@/utils/upscale-methods";
 
 import { AddMoreDialog } from "./AddMoreDialog";
@@ -316,8 +317,13 @@ export const CardContextMenu = ({
   const onBackFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file || !slotId) return;
-    onAddBack(slotId, await readPickedFile(file));
-    e.target.value = "";
+    try {
+      onAddBack(slotId, await readPickedFile(file));
+    } catch (error) {
+      reportPickedFileError(error, file.name);
+    } finally {
+      e.target.value = "";
+    }
   };
 
   const onRemoveBackClick = () => {

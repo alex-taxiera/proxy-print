@@ -88,6 +88,7 @@ import {
   useSettingsStore,
 } from "@/store/settingsStore";
 import { readPickedFile } from "@/utils/read-picked-file";
+import { reportPickedFileError } from "@/utils/report-picked-file-error";
 
 import { DefaultImportLanguageSetting } from "../DefaultImportLanguageSetting";
 import { UpscaleSetting } from "../UpscaleSetting";
@@ -117,7 +118,11 @@ const DefaultCardBackSection = () => {
           if (!file) {
             setDefaultCardBack(null);
           } else {
-            void readPickedFile(file).then(setDefaultCardBack);
+            readPickedFile(file)
+              .then(setDefaultCardBack)
+              .catch((error: unknown) =>
+                reportPickedFileError(error, file.name),
+              );
           }
         }}
         acceptedFiles={acceptedFile ? [acceptedFile] : []}
