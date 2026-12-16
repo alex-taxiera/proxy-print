@@ -670,7 +670,8 @@ export const useGeneratePdf = (
           console.error("Worker error:", e.error ?? e.message);
           // An error with no message from a worker that hasn't answered yet
           // means it never started: its script didn't load, or the browser
-          // couldn't spare a thread. A script error always has a message.
+          // couldn't spare a thread. A script error always has a message
+          // (though Safari gives one for a script that came back as HTML).
           // Workers start mid-run as others finish, so give the page another
           // worker rather than throw away the pages already built.
           const failedToStart = !heardFrom && !e.message;
@@ -708,13 +709,27 @@ export const useGeneratePdf = (
           }
           // A worker ErrorEvent often carries no error object (a failed
           // module load, say), so never reject with that undefined.
-          fail(
+          const crash =
             e.error instanceof Error
               ? e.error
               : new Error(
                   `PDF Worker ${workerIndex} crashed: ${e.message || "unknown error"}`,
-                ),
-          );
+                );
+          if (!heardFrom) {
+            // Safari runs the index.html a deploy leaves in place of an old
+            // worker script, and reports "SyntaxError: Unexpected token '<'"
+            // where other browsers report a start with no message. Rule out
+            // a page left open across a deploy before calling it a crash.
+            void checkAppVersion().then((status) =>
+              fail(
+                status === "outdated"
+                  ? new AppOutdatedError(APP_OUTDATED_MESSAGE)
+                  : crash,
+              ),
+            );
+            return;
+          }
+          fail(crash);
         };
 
         // start the worker
