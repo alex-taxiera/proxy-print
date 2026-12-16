@@ -20,6 +20,8 @@ import { Tooltip } from "@/components/ui/tooltip";
 import { useSettingsFormState } from "@/hooks/useSettingsFormState";
 import { useSettingsStore } from "@/store/settingsStore";
 import { applyBasePdfPageSize } from "@/utils/basePdf";
+import { readPickedBytes } from "@/utils/read-picked-file";
+import { reportPickedFileError } from "@/utils/report-picked-file-error";
 
 import { DialogTrigger } from "../ui/dialog";
 import { FileUploadRoot, FileUploadTrigger } from "../ui/file-upload";
@@ -43,13 +45,16 @@ export const BasePDFsPanel = () => {
   const [isDxfDialogOpen, setIsDxfDialogOpen] = useState(false);
 
   const handleUpload = async (file: File) => {
-    const bytes = await file.arrayBuffer();
-    const bytesArray = new Uint8Array(bytes);
-    const doc = await PDFDocument.load(bytesArray);
-    const pageCount = doc.getPageCount();
+    try {
+      const bytesArray = new Uint8Array(await readPickedBytes(file));
+      const doc = await PDFDocument.load(bytesArray);
+      const pageCount = doc.getPageCount();
 
-    addBasePdf({ name: file.name, bytes: bytesArray, pageCount });
-    await applyBasePdfPageSize(bytesArray, formState.unit, handle);
+      addBasePdf({ name: file.name, bytes: bytesArray, pageCount });
+      await applyBasePdfPageSize(bytesArray, formState.unit, handle);
+    } catch (error) {
+      reportPickedFileError(error, file.name);
+    }
   };
 
   const handleSelect = async (id: string) => {

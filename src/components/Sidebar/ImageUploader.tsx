@@ -19,6 +19,7 @@ import { isPpmBacksideOf } from "@/utils/pdf-import/ppm-project";
 import type { PdfExtraction } from "@/utils/pdf-import/types";
 import { formatCount } from "@/utils/pluralize";
 import { readPickedFile } from "@/utils/read-picked-file";
+import { reportPickedFileError } from "@/utils/report-picked-file-error";
 
 import { PdfImportDialog, type PdfImportResult } from "./PdfImportDialog";
 import { XmlImportDialog, XmlImportPending } from "./XmlImportDialog";
@@ -85,9 +86,19 @@ export function ImageUploader(props: BoxProps) {
       (file) => !["xml", "pdf"].includes(extensionOf(file)),
     );
 
-    const images = await Promise.all(
-      imageFiles.map((file) => readPickedFile(file)),
-    );
+    const images = (
+      await Promise.all(
+        imageFiles.map(async (file) => {
+          try {
+            return await readPickedFile(file);
+          } catch (error) {
+            // Add the rest: one file that can't be read shouldn't stop them.
+            reportPickedFileError(error, file.name);
+            return null;
+          }
+        }),
+      )
+    ).filter((image) => image !== null);
     if (images.length > 0) onAdd(images);
 
     const pending = await parseXmlFiles(xmlFiles);
