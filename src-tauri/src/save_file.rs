@@ -17,6 +17,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
+use crate::io_error::describe;
 use crate::pdf_job::part_path;
 
 /// The front end sends a few megabytes at a time; a bound on one write.
@@ -34,7 +35,7 @@ pub struct SaveFile {
 impl SaveFile {
     pub fn create(dest: &Path) -> Result<Self> {
         let part = part_path(dest)?;
-        let file = File::create(&part).map_err(|e| e.to_string())?;
+        let file = File::create(&part).map_err(describe)?;
         Ok(Self {
             out: Some(BufWriter::with_capacity(1024 * 1024, file)),
             part,
@@ -47,17 +48,17 @@ impl SaveFile {
             return Err("write is too large".into());
         }
         let out = self.out.as_mut().ok_or("the file is closed")?;
-        out.write_all(bytes).map_err(|e| e.to_string())
+        out.write_all(bytes).map_err(describe)
     }
 
     /// Puts the file where it was asked for.
     pub fn finish(mut self) -> Result<()> {
         let out = self.out.take().ok_or("the file is closed")?;
         let result = (|| {
-            let file = out.into_inner().map_err(|e| e.to_string())?;
-            file.sync_all().map_err(|e| e.to_string())?;
+            let file = out.into_inner().map_err(|e| describe(e.into_error()))?;
+            file.sync_all().map_err(describe)?;
             drop(file);
-            std::fs::rename(&self.part, &self.dest).map_err(|e| e.to_string())
+            std::fs::rename(&self.part, &self.dest).map_err(describe)
         })();
         if result.is_err() {
             let _ = std::fs::remove_file(&self.part);

@@ -2,6 +2,7 @@ import * as Sentry from "@sentry/react";
 
 import { toaster } from "@/components/ui/toaster";
 
+import { isDiskFullError } from "@/desktop/disk-full";
 import { saveBlobToDisk, saveToDisk } from "@/desktop/save-file";
 import { IS_DESKTOP } from "@/desktop/window";
 import { blobSink, type ByteSink } from "@/utils/byte-sink";
@@ -9,12 +10,21 @@ import { blobSink, type ByteSink } from "@/utils/byte-sink";
 /** How long a download's object URL outlives the click. */
 const REVOKE_DELAY_MS = 60_000;
 
-/** A desktop save failed: report it, and tell the user. */
+/** A desktop save failed: tell the user, and report it unless the disk was full. */
 const reportSaveFailure = (
   error: unknown,
   fileName: string,
   fileSize?: number,
 ) => {
+  if (isDiskFullError(error)) {
+    toaster.create({
+      type: "error",
+      title: `Couldn't save ${fileName}`,
+      description:
+        "The disk you're saving to is full. Free some space, or save it to a different drive.",
+    });
+    return false;
+  }
   const message = error instanceof Error ? error.message : String(error);
   // Tauri rejects with plain strings, so wrap them for a stack and a stable
   // issue in Sentry.
