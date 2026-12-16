@@ -28,6 +28,8 @@ use lopdf::{Dictionary, Document, Object, ObjectId, Writer};
 use serde::Serialize;
 use tauri::Manager;
 
+use crate::io_error::describe;
+
 /// Far more pages than any project; a bound on what the page can make us keep.
 const MAX_PAGES: u32 = 100_000;
 
@@ -126,7 +128,7 @@ impl<W: Write> MergeWriter<W> {
         };
         // The binary comment tells transfer tools the file isn't text.
         out.write_all(b"%PDF-1.7\n%\xE2\xE3\xCF\xD3\n")
-            .map_err(|e| e.to_string())?;
+            .map_err(describe)?;
         Ok(Self {
             out,
             // Index 0 is the free head of the xref; the catalog and the page
@@ -150,7 +152,6 @@ impl<W: Write> MergeWriter<W> {
                 .set("Length", Object::Integer(stream.content.len() as i64));
         }
         self.offsets[id as usize] = self.out.written;
-        let io = |e: std::io::Error| e.to_string();
         write!(
             self.out,
             "{id} 0 obj\n{}",
@@ -160,8 +161,8 @@ impl<W: Write> MergeWriter<W> {
                 ""
             }
         )
-        .map_err(io)?;
-        Writer::write_object(&mut self.out, &object).map_err(io)?;
+        .map_err(describe)?;
+        Writer::write_object(&mut self.out, &object).map_err(describe)?;
         write!(
             self.out,
             "{}\nendobj\n",
@@ -171,7 +172,7 @@ impl<W: Write> MergeWriter<W> {
                 ""
             }
         )
-        .map_err(io)
+        .map_err(describe)
     }
 
     /// Appends every page of `doc`, in order.
@@ -267,8 +268,8 @@ impl<W: Write> MergeWriter<W> {
             xref_id,
             Object::Stream(lopdf::Stream::new(dict, rows).with_compression(false)),
         )?;
-        write!(self.out, "startxref\n{xref_offset}\n%%EOF\n").map_err(|e| e.to_string())?;
-        self.out.flush().map_err(|e| e.to_string())?;
+        write!(self.out, "startxref\n{xref_offset}\n%%EOF\n").map_err(describe)?;
+        self.out.flush().map_err(describe)?;
         Ok(self.out.inner)
     }
 }
@@ -414,16 +415,16 @@ pub fn merge_job(dir: &Path, page_count: u32, dest: &Path, on_page: impl FnMut(u
     let head = std::fs::read(Part::Head.path(dir)).map_err(|e| format!("no head: {e}"))?;
     let part = part_path(dest)?;
     let result = (|| {
-        let file = File::create(&part).map_err(|e| e.to_string())?;
+        let file = File::create(&part).map_err(describe)?;
         let pages = (0..page_count).map(|index| {
             std::fs::read(Part::Page(index).path(dir))
                 .map_err(|e| format!("page {} is missing: {e}", index + 1))
         });
         let out = merge(BufWriter::new(file), &head, pages, on_page)?;
-        let file = out.into_inner().map_err(|e| e.to_string())?;
-        file.sync_all().map_err(|e| e.to_string())?;
+        let file = out.into_inner().map_err(|e| describe(e.into_error()))?;
+        file.sync_all().map_err(describe)?;
         drop(file);
-        std::fs::rename(&part, dest).map_err(|e| e.to_string())
+        std::fs::rename(&part, dest).map_err(describe)
     })();
     if result.is_err() {
         let _ = std::fs::remove_file(&part);
@@ -487,7 +488,7 @@ pub fn pdf_job_start(app: tauri::AppHandle) -> Result<u32> {
     static NEXT: AtomicU32 = AtomicU32::new(1);
     let job = NEXT.fetch_add(1, Ordering::Relaxed);
     let dir = jobs_root(&app)?.join(job.to_string());
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(&dir).map_err(describe)?;
     jobs().get_or_insert_with(HashMap::new).insert(job, dir);
     Ok(job)
 }
@@ -509,7 +510,7 @@ pub fn pdf_job_add_part(request: tauri::ipc::Request<'_>) -> Result<()> {
         return Err("expected the part's bytes".into());
     };
     check_part(bytes)?;
-    std::fs::write(part.path(&job_dir(job)?), bytes).map_err(|e| e.to_string())
+    std::fs::write(part.path(&job_dir(job)?), bytes).map_err(describe)
 }
 
 /// Asks where to save, then writes the job's pages there as one PDF.

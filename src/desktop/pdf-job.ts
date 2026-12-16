@@ -3,6 +3,30 @@ import { Channel, invoke } from "@tauri-apps/api/core";
 
 import { buildManifestHead } from "@/utils/pdf-output/attach-manifest";
 import type { PdfSink } from "@/utils/pdf-output/types";
+import { PdfUserError } from "@/utils/pdf-user-error";
+
+import { isDiskFullError } from "./disk-full";
+
+const SMALLER_PDF =
+  "make the PDF smaller: lower Max DPI, turn on JPG conversion, or print fewer pages at once";
+
+/** The pages wait in the app's cache, on the computer's own disk. */
+const PAGES_DISK_FULL = `Your computer's disk is full. Print My Proxy keeps the PDF's pages there while it makes the PDF. Free some space, or ${SMALLER_PDF}.`;
+
+const SAVE_DISK_FULL = `The disk you're saving the PDF to is full. Free some space, save it to a different drive, or ${SMALLER_PDF}.`;
+
+/**
+ * Says what to do when the native side found the disk full; passes any other
+ * failure on.
+ */
+const explainDiskFull =
+  (message: string) =>
+  (error: unknown): never => {
+    if (isDiskFullError(error)) {
+      throw new PdfUserError(message, { cause: error });
+    }
+    throw error;
+  };
 
 /**
  * PDF export on desktop (`src-tauri/src/pdf_job.rs`). Each page goes to the
@@ -11,7 +35,9 @@ import type { PdfSink } from "@/utils/pdf-output/types";
  * there is no size limit and no splitting.
  */
 export const createDesktopPdfSink = (): PdfSink => {
-  const job = invoke<number>("pdf_job_start");
+  const job = invoke<number>("pdf_job_start").catch(
+    explainDiskFull(PAGES_DISK_FULL),
+  );
   // Catch here so an early failure isn't unhandled; every use awaits `job`.
   job.catch(() => undefined);
   const sends: Promise<void>[] = [];
@@ -19,7 +45,7 @@ export const createDesktopPdfSink = (): PdfSink => {
   const sendPart = async (part: string, bytes: Uint8Array) =>
     invoke<void>("pdf_job_add_part", bytes, {
       headers: { "x-pdf-job": String(await job), "x-pdf-part": part },
-    });
+    }).catch(explainDiskFull(PAGES_DISK_FULL));
 
   return {
     addPage: (index, page) => {
@@ -48,7 +74,7 @@ export const createDesktopPdfSink = (): PdfSink => {
             fileName,
             pageCount,
             onProgress: progress,
-          }),
+          }).catch(explainDiskFull(SAVE_DISK_FULL)),
       );
     },
 
