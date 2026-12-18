@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { PdfUserError } from "@/utils/pdf-user-error";
 
-import { DISK_FULL } from "./disk-full";
+import { DISK_FULL, FILE_IN_USE, FOLDER_DENIED } from "./io-error";
 import { createDesktopPdfSink } from "./pdf-job";
 
 const { invoke } = vi.hoisted(() => ({ invoke: vi.fn() }));
@@ -64,6 +64,22 @@ describe("createDesktopPdfSink", () => {
     await expect(finish()).rejects.toThrow(
       /disk you're saving the PDF to is full/,
     );
+  });
+
+  it("says to save elsewhere when the folder can't be written to", async () => {
+    nativeSide("pdf_job_finish", FOLDER_DENIED);
+
+    const finished = finish();
+    await expect(finished).rejects.toBeInstanceOf(PdfUserError);
+    await expect(finished).rejects.toThrow(/save it somewhere else/i);
+  });
+
+  it("says to close the file when it can't be replaced", async () => {
+    nativeSide("pdf_job_finish", FILE_IN_USE);
+
+    const finished = finish();
+    await expect(finished).rejects.toBeInstanceOf(PdfUserError);
+    await expect(finished).rejects.toThrow(/open in another program/);
   });
 
   it("passes other failures on as they came", async () => {

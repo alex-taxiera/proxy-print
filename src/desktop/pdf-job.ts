@@ -5,7 +5,7 @@ import { buildManifestHead } from "@/utils/pdf-output/attach-manifest";
 import type { PdfSink } from "@/utils/pdf-output/types";
 import { PdfUserError } from "@/utils/pdf-user-error";
 
-import { isDiskFullError } from "./disk-full";
+import { saveFailure, type SaveFailure } from "./io-error";
 
 const SMALLER_PDF =
   "make the PDF smaller: lower Max DPI, turn on JPG conversion, or print fewer pages at once";
@@ -13,18 +13,25 @@ const SMALLER_PDF =
 /** The pages wait in the app's cache, on the computer's own disk. */
 const PAGES_DISK_FULL = `Your computer's disk is full. Print My Proxy keeps the PDF's pages there while it makes the PDF. Free some space, or ${SMALLER_PDF}.`;
 
-const SAVE_DISK_FULL = `The disk you're saving the PDF to is full. Free some space, save it to a different drive, or ${SMALLER_PDF}.`;
+/** Saving the merged PDF where the user picked. */
+const SAVE_FAILURES: Record<SaveFailure, string> = {
+  "disk full": `The disk you're saving the PDF to is full. Free some space, save it to a different drive, or ${SMALLER_PDF}.`,
+  "folder denied":
+    "Your computer didn't let Print My Proxy save to that folder. It may be read-only or protected, as Windows protects Documents and Desktop when Controlled folder access is on. Save it somewhere else, such as Downloads.",
+  "file in use":
+    "Your computer wouldn't let the PDF replace the file you picked. If that file is open in another program, such as a PDF viewer, close it and try again, or save under a different name.",
+};
 
 /**
- * Says what to do when the native side found the disk full; passes any other
- * failure on.
+ * Says what to do when the native side failed in a way the user can act on;
+ * passes any other failure on.
  */
-const explainDiskFull =
-  (message: string) =>
+const explain =
+  (messages: Partial<Record<SaveFailure, string>>) =>
   (error: unknown): never => {
-    if (isDiskFullError(error)) {
-      throw new PdfUserError(message, { cause: error });
-    }
+    const failure = saveFailure(error);
+    const message = failure && messages[failure];
+    if (message) throw new PdfUserError(message, { cause: error });
     throw error;
   };
 
@@ -36,7 +43,7 @@ const explainDiskFull =
  */
 export const createDesktopPdfSink = (): PdfSink => {
   const job = invoke<number>("pdf_job_start").catch(
-    explainDiskFull(PAGES_DISK_FULL),
+    explain({ "disk full": PAGES_DISK_FULL }),
   );
   // Catch here so an early failure isn't unhandled; every use awaits `job`.
   job.catch(() => undefined);
@@ -45,7 +52,7 @@ export const createDesktopPdfSink = (): PdfSink => {
   const sendPart = async (part: string, bytes: Uint8Array) =>
     invoke<void>("pdf_job_add_part", bytes, {
       headers: { "x-pdf-job": String(await job), "x-pdf-part": part },
-    }).catch(explainDiskFull(PAGES_DISK_FULL));
+    }).catch(explain({ "disk full": PAGES_DISK_FULL }));
 
   return {
     addPage: (index, page) => {
@@ -74,7 +81,7 @@ export const createDesktopPdfSink = (): PdfSink => {
             fileName,
             pageCount,
             onProgress: progress,
-          }).catch(explainDiskFull(SAVE_DISK_FULL)),
+          }).catch(explain(SAVE_FAILURES)),
       );
     },
 

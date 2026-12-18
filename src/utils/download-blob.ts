@@ -2,7 +2,7 @@ import * as Sentry from "@sentry/react";
 
 import { toaster } from "@/components/ui/toaster";
 
-import { isDiskFullError } from "@/desktop/disk-full";
+import { saveFailure, type SaveFailure } from "@/desktop/io-error";
 import { saveBlobToDisk, saveToDisk } from "@/desktop/save-file";
 import { IS_DESKTOP } from "@/desktop/window";
 import { blobSink, type ByteSink } from "@/utils/byte-sink";
@@ -10,18 +10,31 @@ import { blobSink, type ByteSink } from "@/utils/byte-sink";
 /** How long a download's object URL outlives the click. */
 const REVOKE_DELAY_MS = 60_000;
 
-/** A desktop save failed: tell the user, and report it unless the disk was full. */
+/** What to do about a failed desktop save that isn't a bug. */
+const SAVE_FAILURES: Record<SaveFailure, string> = {
+  "disk full":
+    "The disk you're saving to is full. Free some space, or save it to a different drive.",
+  "folder denied":
+    "Your computer didn't let Print My Proxy save to that folder. It may be read-only or protected, as Windows protects Documents and Desktop when Controlled folder access is on. Save it somewhere else, such as Downloads.",
+  "file in use":
+    "Your computer wouldn't let it replace the file you picked. If that file is open in another program, close it and try again, or save under a different name.",
+};
+
+/**
+ * A desktop save failed: tell the user, and report it unless it was down to
+ * their computer (a full disk, a protected folder, a file in use).
+ */
 const reportSaveFailure = (
   error: unknown,
   fileName: string,
   fileSize?: number,
 ) => {
-  if (isDiskFullError(error)) {
+  const failure = saveFailure(error);
+  if (failure) {
     toaster.create({
       type: "error",
       title: `Couldn't save ${fileName}`,
-      description:
-        "The disk you're saving to is full. Free some space, or save it to a different drive.",
+      description: SAVE_FAILURES[failure],
     });
     return false;
   }

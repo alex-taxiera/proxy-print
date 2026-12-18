@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use crate::io_error::describe;
+use crate::io_error::{describe, describe_create, describe_replace};
 use crate::pdf_job::part_path;
 
 /// The front end sends a few megabytes at a time; a bound on one write.
@@ -35,7 +35,7 @@ pub struct SaveFile {
 impl SaveFile {
     pub fn create(dest: &Path) -> Result<Self> {
         let part = part_path(dest)?;
-        let file = File::create(&part).map_err(describe)?;
+        let file = File::create(&part).map_err(describe_create)?;
         Ok(Self {
             out: Some(BufWriter::with_capacity(1024 * 1024, file)),
             part,
@@ -58,7 +58,7 @@ impl SaveFile {
             let file = out.into_inner().map_err(|e| describe(e.into_error()))?;
             file.sync_all().map_err(describe)?;
             drop(file);
-            std::fs::rename(&self.part, &self.dest).map_err(describe)
+            std::fs::rename(&self.part, &self.dest).map_err(describe_replace)
         })();
         if result.is_err() {
             let _ = std::fs::remove_file(&self.part);
@@ -237,6 +237,56 @@ mod tests {
         file.write(b"new").unwrap();
         file.finish().unwrap();
         assert_eq!(std::fs::read(&dest).unwrap(), b"new");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_read_only_file_is_not_replaced() {
+        let dir = temp_dir("read-only");
+        let dest = dir.join("bundle.zip");
+        std::fs::write(&dest, b"old").unwrap();
+        let mut permissions = std::fs::metadata(&dest).unwrap().permissions();
+        permissions.set_readonly(true);
+        std::fs::set_permissions(&dest, permissions.clone()).unwrap();
+
+        let mut file = SaveFile::create(&dest).unwrap();
+        file.write(b"new").unwrap();
+        let result = file.finish();
+        #[allow(clippy::permissions_set_readonly_false)]
+        permissions.set_readonly(false);
+        std::fs::set_permissions(&dest, permissions).unwrap();
+
+        // Unix renames over a read-only file; Windows refuses.
+        if cfg!(windows) {
+            assert_eq!(result, Err(crate::io_error::FILE_IN_USE.into()));
+            assert_eq!(std::fs::read(&dest).unwrap(), b"old");
+            assert!(!part_path(&dest).unwrap().exists());
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// As a PDF viewer has the file it shows open: shared for reading only.
+    #[cfg(windows)]
+    #[test]
+    fn a_file_open_elsewhere_is_not_replaced() {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_SHARE_READ: u32 = 1;
+
+        let dir = temp_dir("in-use");
+        let dest = dir.join("cards.pdf");
+        std::fs::write(&dest, b"old").unwrap();
+        let viewer = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(FILE_SHARE_READ)
+            .open(&dest)
+            .unwrap();
+
+        let mut file = SaveFile::create(&dest).unwrap();
+        file.write(b"new").unwrap();
+        assert_eq!(file.finish(), Err(crate::io_error::FILE_IN_USE.into()));
+        drop(viewer);
+        assert_eq!(std::fs::read(&dest).unwrap(), b"old");
+        assert!(!part_path(&dest).unwrap().exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
