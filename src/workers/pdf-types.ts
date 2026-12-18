@@ -23,7 +23,8 @@ export type InitData = {
 };
 
 export type CardData = {
-  imageDataUrl: string | null;
+  /** Encoded image (PNG or JPEG), transferred to the worker rather than copied */
+  imageBytes: Uint8Array | null;
   mimeType: string | undefined;
   /** Card left edge in page units (mm or in, matching InitData.unit) */
   pdfX: number;
@@ -61,7 +62,7 @@ export type CardData = {
 
 export type PdfImageOp = {
   op: "image";
-  src: string; // data URL
+  bytes: Uint8Array; // encoded PNG or JPEG
   mimeType: "image/png" | "image/jpeg";
   x: number;
   y: number;
