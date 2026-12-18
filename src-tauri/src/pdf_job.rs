@@ -28,7 +28,7 @@ use lopdf::{Dictionary, Document, Object, ObjectId, Writer};
 use serde::Serialize;
 use tauri::Manager;
 
-use crate::io_error::describe;
+use crate::io_error::{describe, describe_create, describe_replace};
 
 /// Far more pages than any project; a bound on what the page can make us keep.
 const MAX_PAGES: u32 = 100_000;
@@ -415,7 +415,7 @@ pub fn merge_job(dir: &Path, page_count: u32, dest: &Path, on_page: impl FnMut(u
     let head = std::fs::read(Part::Head.path(dir)).map_err(|e| format!("no head: {e}"))?;
     let part = part_path(dest)?;
     let result = (|| {
-        let file = File::create(&part).map_err(describe)?;
+        let file = File::create(&part).map_err(describe_create)?;
         let pages = (0..page_count).map(|index| {
             std::fs::read(Part::Page(index).path(dir))
                 .map_err(|e| format!("page {} is missing: {e}", index + 1))
@@ -424,7 +424,7 @@ pub fn merge_job(dir: &Path, page_count: u32, dest: &Path, on_page: impl FnMut(u
         let file = out.into_inner().map_err(|e| describe(e.into_error()))?;
         file.sync_all().map_err(describe)?;
         drop(file);
-        std::fs::rename(&part, dest).map_err(describe)
+        std::fs::rename(&part, dest).map_err(describe_replace)
     })();
     if result.is_err() {
         let _ = std::fs::remove_file(&part);
