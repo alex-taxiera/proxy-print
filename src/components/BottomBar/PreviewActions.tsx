@@ -46,9 +46,12 @@ import { ImagesContext } from "@/context/ImagesContext";
 import { PreviewContext } from "@/context/PreviewContext";
 import { PrintMode } from "@/context/SettingsContext";
 import { useGeneratePdf } from "@/hooks/useGeneratePdf";
+import { usePreviewData } from "@/hooks/usePreviewData";
 import { useDownloadProgressStore } from "@/store/downloadProgressStore";
 import { useSettingsStore } from "@/store/settingsStore";
 import { progressEvents } from "@/utils/progress-events";
+
+import { getGeneratePdfBlocker } from "./generate-pdf-blocker";
 
 const PRINT_MODE_OPTIONS: { value: PrintMode; label: string }[] = [
   { value: "duplex", label: "Duplex" },
@@ -105,8 +108,15 @@ const PrintModeToggle = () => {
 export const PreviewActions = () => {
   const { isRendering, isLoadingProject, setIsRendering, images } =
     useContext(ImagesContext);
-  const { isReferenceCardLoaded, contentRef } = useContext(PreviewContext);
+  const { contentRef } = useContext(PreviewContext);
   const isLoadingImages = useDownloadProgressStore((s) => s.pending > 0);
+  const { pages } = usePreviewData();
+  const generateBlocker = getGeneratePdfBlocker({
+    isRendering,
+    isLoadingProject,
+    isLoadingImages,
+    pages,
+  });
   const generatePdf = useGeneratePdf(contentRef);
   const { onSelectAllImages } = useContext(ImageSelectionContext);
 
@@ -137,36 +147,16 @@ export const PreviewActions = () => {
     <HStack gap={{ base: "1", md: "2" }} minWidth="0">
       <PrintModeToggle />
       <Tooltip
-        disabled={
-          !isRendering &&
-          !isLoadingProject &&
-          !isLoadingImages &&
-          isReferenceCardLoaded
-        }
+        disabled={generateBlocker === null}
         positioning={{
           placement: "top",
         }}
-        content={
-          isRendering
-            ? "Generating PDF..."
-            : isLoadingProject
-              ? "Loading project..."
-              : isLoadingImages
-                ? "Downloading images..."
-                : !isReferenceCardLoaded
-                  ? "Loading images..."
-                  : ""
-        }
+        content={generateBlocker ?? ""}
       >
         <Button
           size={{ base: "xs", md: "md" }}
           flexShrink={0}
-          disabled={
-            isRendering ||
-            isLoadingProject ||
-            isLoadingImages ||
-            !isReferenceCardLoaded
-          }
+          disabled={generateBlocker !== null}
           onClick={() => handleSave()}
         >
           <Box as="span" hideBelow="sm">
