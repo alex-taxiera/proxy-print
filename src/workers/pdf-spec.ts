@@ -51,7 +51,7 @@ export function buildCardRenderOps(
   const pageWidthPts = pageWidth * ptsPerUnit;
 
   const {
-    imageDataUrl,
+    imageBytes,
     mimeType,
     pdfX,
     pdfY,
@@ -98,7 +98,7 @@ export function buildCardRenderOps(
   // ------------------------------------------------------------------
   // Image operation
   // ------------------------------------------------------------------
-  if (imageDataUrl) {
+  if (imageBytes) {
     if (!isFinite(pdfX) || !isFinite(pdfY) || pdfX < 0 || pdfY < 0) {
       throw new Error(`Invalid image position: x=${pdfX}, y=${pdfY}`);
     }
@@ -127,7 +127,7 @@ export function buildCardRenderOps(
 
     ops.push({
       op: "image",
-      src: imageDataUrl,
+      bytes: imageBytes,
       mimeType: detectedMimeType,
       x: toPts(pdfX),
       // pdf-lib y is the bottom-left of the image; jsPDF y is the top-left.
