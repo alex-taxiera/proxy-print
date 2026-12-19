@@ -86,7 +86,7 @@ export const Preview = () => {
     ImageSelectionContext,
   );
 
-  const { currentPage, contentRef, changePage, onImageLoad, zoom, stripRef } =
+  const { currentPage, contentRef, changePage, zoom, stripRef } =
     useContext(PreviewContext);
 
   const { pages, cardsPerPage, rowsPerPage } = usePreviewData();
@@ -364,7 +364,6 @@ export const Preview = () => {
                       image={item.image}
                       index={index}
                       currentPage={currentPage}
-                      onImageLoad={index === 0 ? onImageLoad : undefined}
                       slotId={item.slotId}
                       face={item.face}
                     />
