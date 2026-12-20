@@ -18,8 +18,8 @@ import {
 } from "@/queries/images";
 import { selectActiveBasePdf, useSettingsStore } from "@/store/settingsStore";
 import { APP_OUTDATED_MESSAGE, checkAppVersion } from "@/utils/app-outdated";
+import { cardImageError } from "@/utils/card-image-error";
 import { invertHexColor } from "@/utils/invert-hex-color";
-import { isBlobReadable } from "@/utils/is-blob-readable";
 import { isOutOfMemoryError } from "@/utils/is-out-of-memory-error";
 import { buildPdfManifest } from "@/utils/pdf-manifest/schema";
 import { createPdfSink, type PdfSink } from "@/utils/pdf-output";
@@ -270,9 +270,22 @@ export const useGeneratePdf = (
         const { pdfX, pdfY } = cardOffset;
 
         let imageDataUrl = null;
-        const downloadableImageData = typedImage
-          ? await loadImageData(typedImage)
-          : undefined;
+        let downloadableImageData: ImageQueryData | undefined;
+        if (typedImage) {
+          try {
+            downloadableImageData = await loadImageData(typedImage);
+          } catch (error) {
+            // A local image is made from its file, so one that won't load
+            // is a file the browser can't read or decode: say which card.
+            // A download that fails is left to report itself.
+            if (!getIsLocalImage(typedImage)) throw error;
+            throw await cardImageError(
+              getImageName(typedImage),
+              typedImage.file,
+              error,
+            );
+          }
+        }
 
         const rawMimeType = convertToJpg
           ? "image/jpeg"
@@ -303,18 +316,10 @@ export const useGeneratePdf = (
                 tempImg = await decodeImage(imageSrc);
               } catch (error) {
                 if (decode >= MAX_IMAGE_DECODES) {
-                  // The browser can lose the file behind a stored image (iOS
-                  // clears it when the device runs low on space). Only
-                  // adding the card again brings it back.
-                  if (!(await isBlobReadable(downloadableImageData.data))) {
-                    throw new PdfUserError(
-                      `The browser lost its stored copy of the image for "${getImageName(typedImage)}", which can happen when the device is low on space. Remove that card and add it again.`,
-                      { cause: error },
-                    );
-                  }
-                  throw new Error(
-                    `Couldn't read the image for "${getImageName(typedImage)}". Try removing and re-adding that card.`,
-                    { cause: error },
+                  throw await cardImageError(
+                    getImageName(typedImage),
+                    downloadableImageData.data,
+                    error,
                   );
                 }
                 Sentry.addBreadcrumb({
