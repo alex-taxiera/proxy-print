@@ -109,7 +109,8 @@ importer reads the manifest, not the filename — so those did get renamed.
   `fetch`. Card images load through the `scryfall-img` URI scheme (fixed to
   `cards.scryfall.io`), which `getScryfallUris` returns in place of the
   Cloudflare mirrors. The scheme is in the CSP's `img-src` and `connect-src`.
-- **MPCFill swap is desktop only** because the MPC Autofill search API has no
+- **MPCFill art is desktop only** (the MPCFill tab of `ChangePrintDialog`)
+  because the MPC Autofill search API has no
   CORS headers. Image downloads still go through the existing CDN path in
   `src/queries/images.ts`. mpcfill.com runs an older build than the upstream
   repo: `/3/editorSearch/` 404s there and the client falls back to `/2/`.

@@ -20,8 +20,10 @@ IndexedDB, and PDFs are rendered locally in web workers.
   counts and the default card back are all read from the file and the images
   are pulled from the MPC Autofill CDN.
 - Paste a decklist and resolve it against [Scryfall](https://scryfall.com),
-  with a configurable default import language and a picker for alternate
-  printings.
+  with a configurable default import language.
+- Change a card's printing from its menu, step through the rest of the deck
+  without closing the dialog, and change every copy of a card (basic lands,
+  say) at once.
 
 **Layout**
 
@@ -222,7 +224,7 @@ This path is independent of the Cloudflare deployment and isn't exercised by CI.
 The same app also ships as a desktop app built with [Tauri 2](https://tauri.app).
 It is the web build in a native window, plus the things a browser can't do:
 
-- **MPCFill art swap.** A card's menu gains "Swap art (MPCFill)...", which
+- **MPCFill art.** The "Change print..." dialog gains an MPCFill tab, which
   searches an [MPC Autofill](https://github.com/chilli-axe/mpc-autofill) server
   for other images of the card. The MPC Autofill API sends no CORS headers for
   third-party sites, so the website can't offer this. The server defaults to
