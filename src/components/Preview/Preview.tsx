@@ -22,6 +22,7 @@ import { getIsSortableCardData } from "@/hooks/useSortableCard";
 import { useSettingsStore, computeCssVars } from "@/store/settingsStore";
 
 import { Card } from "./Card";
+import { ChangePrintProvider } from "./Card/ChangePrintProvider";
 import { CardDragOverlay } from "./CardDragOverlay";
 import { PageDrop } from "./PageDrop";
 
@@ -358,16 +359,18 @@ export const Preview = () => {
                 pointerEvents={isRendering ? "none" : undefined}
               >
                 <PageGrid transform={pageTransformStyle}>
-                  {currentCards.map((item, index) => (
-                    <Card
-                      key={item.image.uuid || `empty-${index}`}
-                      image={item.image}
-                      index={index}
-                      currentPage={currentPage}
-                      slotId={item.slotId}
-                      face={item.face}
-                    />
-                  ))}
+                  <ChangePrintProvider>
+                    {currentCards.map((item, index) => (
+                      <Card
+                        key={item.image.uuid || `empty-${index}`}
+                        image={item.image}
+                        index={index}
+                        currentPage={currentPage}
+                        slotId={item.slotId}
+                        face={item.face}
+                      />
+                    ))}
+                  </ChangePrintProvider>
                 </PageGrid>
               </Box>
               {/* Hidden measurement reference — never transformed, used by useGeneratePdf for layout

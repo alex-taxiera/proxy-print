@@ -324,82 +324,91 @@ export const ImagesProvider = (
     });
   };
 
+  /** Drops queued downloads for an image that another one replaced. */
+  const cancelReplacedDownloads = (uuid: string) => {
+    googleDownloadManager.remove(uuid);
+    scryfallDownloadManager.remove(uuid);
+    localDownloadManager.remove(uuid);
+  };
+
   const onReplaceScryfallPrinting = async (
-    slotId: string,
+    slotIds: string[],
     data: { front: ScryfallImageData; back: ScryfallImageData | null },
   ) => {
-    const currentSlot = slots.get(slotId);
-    if (!currentSlot?.front || !("uri" in currentSlot.front)) {
-      throw new Error("Only Scryfall card printings can be replaced.");
+    if (!slotIds.some((slotId) => slots.has(slotId))) {
+      throw new Error("That card is no longer in the project.");
     }
 
-    const front: Image = { ...data.front, uuid: currentSlot.front.uuid };
-    const back =
-      data.back === null
-        ? currentSlot.back
-        : ({ ...data.back, uuid: `${slotId}:back` } satisfies Image);
-
-    const downloads = [
-      scryfallDownloadManager.add({
-        uuid: front.uuid,
-        queryData: getQueryDataForImage(front, settings),
+    // Images are cached by URL, so one download serves every slot.
+    const faces = data.back ? [data.front, data.back] : [data.front];
+    await Promise.all(
+      faces.map((face) => {
+        const uuid = nanoid();
+        return scryfallDownloadManager.add({
+          uuid,
+          queryData: getQueryDataForImage({ ...face, uuid }, settings),
+        });
       }),
-    ];
-    if (data.back) {
-      downloads.push(
-        scryfallDownloadManager.add({
-          uuid: back!.uuid,
-          queryData: getQueryDataForImage(back!, settings),
-        }),
-      );
-    }
+    );
 
-    await Promise.all(downloads);
+    for (const slotId of slotIds) {
+      cancelReplacedDownloads(slotId);
+      if (data.back) cancelReplacedDownloads(`${slotId}:back`);
+    }
 
     setSlots((old) => {
-      const slot = old.get(slotId);
-      if (!slot) {
-        return old;
-      }
-
       const next = new Map(old);
-      next.set(slotId, { ...slot, front, back });
+      for (const slotId of slotIds) {
+        const slot = next.get(slotId);
+        if (!slot) continue;
+        // Keeping the uuid keeps the card's place, selection and menu state.
+        next.set(slotId, {
+          ...slot,
+          front: { ...data.front, uuid: slotId },
+          back: data.back
+            ? { ...data.back, uuid: `${slotId}:back` }
+            : slot.back,
+        });
+      }
       return next;
     });
   };
 
   const onReplaceWithMpcFillImage = async (
-    slotId: string,
+    slotIds: string[],
     face: "front" | "back",
     data: GoogleImageData,
   ) => {
-    const currentSlot = slots.get(slotId);
-    if (!currentSlot) {
+    if (!slotIds.some((slotId) => slots.has(slotId))) {
       throw new Error("That card is no longer in the project.");
     }
 
-    // Keeping the uuid keeps the card's place, selection and menu state.
-    const current = face === "front" ? currentSlot.front : currentSlot.back;
-    const uuid =
-      current?.uuid ?? (face === "front" ? slotId : `${slotId}:back`);
-    const image: Image = { ...data, uuid };
-
+    // Images are cached by id, so one download serves every slot.
+    const downloadUuid = nanoid();
     await googleDownloadManager.add({
-      uuid,
-      queryData: getQueryDataForImage(image, settings),
+      uuid: downloadUuid,
+      queryData: getQueryDataForImage(
+        { ...data, uuid: downloadUuid },
+        settings,
+      ),
     });
-    // Whatever was queued for the image this replaces is no longer wanted.
-    scryfallDownloadManager.remove(uuid);
-    localDownloadManager.remove(uuid);
+
+    const getFaceUuid = (slotId: string) =>
+      face === "front" ? slotId : `${slotId}:back`;
+    for (const slotId of slotIds) {
+      cancelReplacedDownloads(getFaceUuid(slotId));
+    }
 
     setSlots((old) => {
-      const slot = old.get(slotId);
-      if (!slot) {
-        return old;
-      }
-
       const next = new Map(old);
-      next.set(slotId, { ...slot, [face]: image });
+      for (const slotId of slotIds) {
+        const slot = next.get(slotId);
+        if (!slot) continue;
+        next.set(slotId, {
+          ...slot,
+          [face]: { ...data, uuid: getFaceUuid(slotId) },
+        });
+      }
       return next;
     });
   };

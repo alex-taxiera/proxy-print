@@ -1,15 +1,8 @@
-import {
-  Button,
-  createListCollection,
-  HStack,
-  SimpleGrid,
-  Spinner,
-  Stack,
-  Text,
-} from "@chakra-ui/react";
-import type { ScryfallCard } from "@scryfall/api-types";
-import { useMemo, useState } from "react";
+import { Button, HStack, Spinner, Stack, Text } from "@chakra-ui/react";
+import { lazy, Suspense, useContext, useState } from "react";
+import { LuArrowLeft, LuArrowRight } from "react-icons/lu";
 
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   DialogBody,
   DialogCloseTrigger,
@@ -19,269 +12,210 @@ import {
   DialogRoot,
   DialogTitle,
 } from "@/components/ui/dialog";
-import {
-  SelectContent,
-  SelectControl,
-  SelectIndicatorGroup,
-  SelectItem,
-  SelectItemText,
-  SelectLabel,
-  SelectRoot,
-  SelectTrigger,
-  SelectValueText,
-} from "@/components/ui/select";
+import { SegmentedControl } from "@/components/ui/segmented-control";
 
-import { ScryfallImageData } from "@/context/ImagesContext";
-import { getScryfallUris } from "@/queries/images";
-import { useScryfallPrintings } from "@/queries/useScryfallPrintings";
+import { getIsGoogleImage, ImagesContext } from "@/context/ImagesContext";
+import { IS_DESKTOP } from "@/desktop/window";
 import { useSettingsStore } from "@/store/settingsStore";
 import {
-  SCRYFALL_LANGUAGES,
-  ScryfallLanguageFilter,
-} from "@/utils/scryfall-languages";
+  CardFace,
+  getChangePrintCards,
+  getChangePrintSteps,
+  getCopies,
+  getImageName,
+  getMpcFillSearchTerm,
+  getScryfallSearchName,
+} from "@/utils/change-print-queue";
+import { ScryfallLanguageFilter } from "@/utils/scryfall-languages";
 
-import { FallbackImage } from "./FallbackImage";
+import type { MpcFillFilters } from "./MpcFillPrintings";
+import { ScryfallPrintings } from "./ScryfallPrintings";
 
-type PrintingImages = {
-  front: ScryfallImageData & { previewUri: string };
-  back: ScryfallImageData | null;
-};
+// Desktop only, so the website never downloads it.
+const MpcFillPrintings = lazy(() =>
+  import("./MpcFillPrintings").then((module) => ({
+    default: module.MpcFillPrintings,
+  })),
+);
 
-const languageFilterCollection = createListCollection({
-  items: [{ value: "all", label: "All languages" }, ...SCRYFALL_LANGUAGES],
-});
+type PrintSource = "scryfall" | "mpcfill";
 
-const getPrintingImages = (card: ScryfallCard.Any): PrintingImages | null => {
-  if ("image_uris" in card && card.image_uris?.png) {
-    return {
-      front: {
-        uri: card.image_uris.png,
-        name: card.name,
-        previewUri:
-          (card.image_uris as Record<string, string>).grid ??
-          card.image_uris.png,
-      },
-      back: null,
-    };
-  }
-
-  if ("card_faces" in card) {
-    const [frontFace, backFace] = card.card_faces;
-    const front =
-      frontFace && "image_uris" in frontFace && frontFace.image_uris?.png
-        ? {
-            uri: frontFace.image_uris.png,
-            name: frontFace.name,
-            previewUri:
-              (frontFace.image_uris as Record<string, string>).grid ??
-              frontFace.image_uris.png,
-          }
-        : null;
-    const back =
-      backFace && "image_uris" in backFace && backFace.image_uris?.png
-        ? { uri: backFace.image_uris.png, name: backFace.name }
-        : null;
-
-    return front
-      ? {
-          front,
-          back,
-        }
-      : null;
-  }
-
-  return null;
-};
-
-const getLanguageLabel = (language: string) =>
-  SCRYFALL_LANGUAGES.find((option) => option.value === language)?.label ??
-  language;
-const getLanguageFilterLabel = (language: ScryfallLanguageFilter) =>
-  language === "all" ? "any language" : getLanguageLabel(language);
+const PRINT_SOURCES: { value: PrintSource; label: string }[] = [
+  { value: "scryfall", label: "Scryfall" },
+  { value: "mpcfill", label: "MPCFill" },
+];
 
 export type ChangePrintDialogProps = {
-  cardName: string;
-  currentUri: string;
+  /** The card to start on. */
+  initialSlotId: string;
+  face: CardFace;
   open: boolean;
   onOpenChange: (details: { open: boolean }) => void;
-  onSelect: (printing: PrintingImages) => Promise<void>;
 };
 
+/**
+ * Picks another printing for a card, then steps to the next one. Choices apply
+ * straight away and the dialog stays open. Its state lasts for one opening:
+ * ChangePrintProvider remounts it for the next.
+ */
 export const ChangePrintDialog = ({
-  cardName,
-  currentUri,
+  initialSlotId,
+  face,
   open,
   onOpenChange,
-  onSelect,
 }: ChangePrintDialogProps) => {
+  const { sortedSlots, onReplaceScryfallPrinting, onReplaceWithMpcFillImage } =
+    useContext(ImagesContext);
+  const defaultCardBack = useSettingsStore((state) => state.defaultCardBack);
   const defaultImportLanguage = useSettingsStore(
     (state) => state.settings.defaultImportLanguage,
   );
-  const {
-    data,
-    error,
-    fetchNextPage,
-    hasNextPage,
-    isFetchingNextPage,
-    isLoading,
-  } = useScryfallPrintings(cardName);
-  const [selectionError, setSelectionError] = useState<string | null>(null);
-  const [selectedUri, setSelectedUri] = useState<string | null>(null);
+
+  const cards = getChangePrintCards(
+    sortedSlots,
+    face,
+    defaultCardBack,
+    IS_DESKTOP,
+  );
+  const [slotId, setSlotId] = useState(initialSlotId);
+  const card = cards.find((item) => item.slotId === slotId);
+
+  // Scryfall has no card backs to offer, only the fronts' own back faces,
+  // which come along with the front.
+  const canPickSource = IS_DESKTOP && face === "front";
+  const [source, setSource] = useState<PrintSource>(() =>
+    IS_DESKTOP && (face === "back" || (card && getIsGoogleImage(card.image)))
+      ? "mpcfill"
+      : "scryfall",
+  );
+  const [changeCopiesTogether, setChangeCopiesTogether] = useState(false);
   const [languageFilter, setLanguageFilter] = useState<ScryfallLanguageFilter>(
     defaultImportLanguage,
   );
+  const [mpcFillFilters, setMpcFillFilters] = useState<MpcFillFilters>({
+    fuzzySearch: false,
+    sourceId: null,
+  });
+  const [isReplacing, setIsReplacing] = useState(false);
 
-  const allPrintings = useMemo(
-    () =>
-      data?.pages
-        .map((page) => page.data)
-        .flat()
-        .map((card) => ({ card, images: getPrintingImages(card) }))
-        .filter(
-          (
-            printing,
-          ): printing is {
-            card: ScryfallCard.Any;
-            images: PrintingImages;
-          } => printing.images !== null,
-        ) ?? [],
-    [data],
-  );
-  const printings =
-    languageFilter === "all"
-      ? allPrintings
-      : allPrintings.filter(({ card }) => card.lang === languageFilter);
+  // The card can go away while the dialog is open, if its image fails.
+  if (!card) return null;
 
-  const handleSelect = async (printing: PrintingImages) => {
-    setSelectionError(null);
-    setSelectedUri(printing.front.uri);
+  const copies = getCopies(cards, card);
+  const targets = changeCopiesTogether ? copies : [card];
+  const targetIds = targets.map((target) => target.slotId);
+  const targetImages = targets.map((target) => target.image);
 
-    try {
-      await onSelect(printing);
-      handleOpenChange({ open: false });
-    } catch (error) {
-      setSelectionError(
-        error instanceof Error
-          ? error.message
-          : "Unable to replace this card printing.",
-      );
-      setSelectedUri(null);
-    }
-  };
+  const steps = getChangePrintSteps(cards, card, changeCopiesTogether);
+  const stepIndex = steps.indexOf(card);
+  const previous = steps[stepIndex - 1];
+  const next = steps[stepIndex + 1];
 
-  const handleOpenChange = (details: { open: boolean }) => {
-    if (!details.open) {
-      setSelectedUri(null);
-      setSelectionError(null);
-      setLanguageFilter(defaultImportLanguage);
-    }
-    onOpenChange(details);
+  /** Holds the dialog on this card until its new image has downloaded. */
+  const trackReplacing = (replacement: Promise<void>) => {
+    setIsReplacing(true);
+    return replacement.finally(() => setIsReplacing(false));
   };
 
   return (
     <DialogRoot
       open={open}
-      onOpenChange={handleOpenChange}
+      onOpenChange={onOpenChange}
       size="xl"
       scrollBehavior="inside"
     >
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Change print: {cardName}</DialogTitle>
+          <Stack gap="3" width="full">
+            <DialogTitle paddingEnd="8">
+              Change print: {getImageName(card.image)}
+            </DialogTitle>
+            {canPickSource || copies.length > 1 ? (
+              <HStack gap="4" flexWrap="wrap">
+                {canPickSource ? (
+                  <SegmentedControl
+                    aria-label="Source"
+                    size="sm"
+                    items={PRINT_SOURCES}
+                    value={source}
+                    disabled={isReplacing}
+                    onValueChange={(details) =>
+                      setSource(details.value as PrintSource)
+                    }
+                  />
+                ) : null}
+                {copies.length > 1 ? (
+                  <Checkbox
+                    checked={changeCopiesTogether}
+                    disabled={isReplacing}
+                    onCheckedChange={(details) =>
+                      setChangeCopiesTogether(details.checked === true)
+                    }
+                  >
+                    Change all {copies.length} copies
+                  </Checkbox>
+                ) : null}
+              </HStack>
+            ) : null}
+          </Stack>
         </DialogHeader>
-        <DialogBody asChild>
-          {isLoading ? (
-            <HStack justifyContent="center" paddingY="8">
-              <Spinner size="lg" />
-              <Text>Loading printings...</Text>
-            </HStack>
-          ) : error ? (
-            <Text color="fg.error">
-              {error instanceof Error
-                ? error.message
-                : "Unable to load card printings."}
-            </Text>
-          ) : (
-            <Stack gap="4">
-              {selectionError ? (
-                <Text color="fg.error">{selectionError}</Text>
-              ) : null}
-              <SelectRoot
-                collection={languageFilterCollection}
-                value={[languageFilter]}
-                onValueChange={(details) =>
-                  setLanguageFilter(details.value[0] as ScryfallLanguageFilter)
+        {/* Keyed so every card starts at the top with its own search. */}
+        <DialogBody key={`${card.slotId}:${source}`}>
+          {source === "mpcfill" ? (
+            <Suspense
+              fallback={
+                <HStack justifyContent="center" paddingY="8">
+                  <Spinner size="lg" />
+                </HStack>
+              }
+            >
+              <MpcFillPrintings
+                initialQuery={getMpcFillSearchTerm(card.image)}
+                image={card.image}
+                targets={targetImages}
+                filters={mpcFillFilters}
+                onFiltersChange={setMpcFillFilters}
+                onSelect={(data) =>
+                  trackReplacing(
+                    onReplaceWithMpcFillImage(targetIds, face, data),
+                  )
                 }
-              >
-                <SelectLabel>Language</SelectLabel>
-                <SelectControl>
-                  <SelectTrigger>
-                    <SelectValueText />
-                  </SelectTrigger>
-                  <SelectIndicatorGroup />
-                </SelectControl>
-                <SelectContent>
-                  {languageFilterCollection.items.map((item) => (
-                    <SelectItem key={item.value} item={item}>
-                      <SelectItemText>{item.label}</SelectItemText>
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </SelectRoot>
-              <SimpleGrid columns={{ base: 2, sm: 3, md: 4 }} gap="3">
-                {printings.map(({ card, images }) => {
-                  const isCurrent = images.front.uri === currentUri;
-                  const isSelecting = selectedUri === images.front.uri;
-
-                  return (
-                    <Button
-                      key={card.id}
-                      variant={isCurrent ? "solid" : "outline"}
-                      colorPalette={isCurrent ? "accent" : undefined}
-                      height="auto"
-                      padding="1"
-                      whiteSpace="normal"
-                      disabled={isCurrent || selectedUri !== null}
-                      loading={isSelecting}
-                      onClick={() => void handleSelect(images)}
-                    >
-                      <Stack gap="1" width="full">
-                        <FallbackImage
-                          key={images.front.previewUri}
-                          uris={getScryfallUris(images.front.previewUri)}
-                          alt={`${card.name}, ${card.set.toUpperCase()} ${card.collector_number}`}
-                        />
-                        <Text fontSize="xs" fontWeight="semibold">
-                          {card.set.toUpperCase()} #{card.collector_number}
-                        </Text>
-                        <Text fontSize="xs" color="fg.muted">
-                          {getLanguageLabel(card.lang)}
-                        </Text>
-                      </Stack>
-                    </Button>
-                  );
-                })}
-              </SimpleGrid>
-              {printings.length === 0 ? (
-                <Text color="fg.muted">
-                  No printings are available in{" "}
-                  {getLanguageFilterLabel(languageFilter)}.
-                </Text>
-              ) : null}
-            </Stack>
+              />
+            </Suspense>
+          ) : (
+            <ScryfallPrintings
+              cardName={getScryfallSearchName(card.image)}
+              image={card.image}
+              targets={targetImages}
+              languageFilter={languageFilter}
+              onLanguageFilterChange={setLanguageFilter}
+              onSelect={(printing) =>
+                trackReplacing(onReplaceScryfallPrinting(targetIds, printing))
+              }
+            />
           )}
         </DialogBody>
-        {hasNextPage ? (
-          <DialogFooter>
-            <Button
-              variant="outline"
-              loading={isFetchingNextPage}
-              onClick={() => void fetchNextPage()}
-            >
-              Load more
-            </Button>
-          </DialogFooter>
-        ) : null}
+        <DialogFooter justifyContent="space-between">
+          <Button
+            variant="outline"
+            disabled={!previous || isReplacing}
+            onClick={() => setSlotId(previous.slotId)}
+          >
+            <LuArrowLeft />
+            Previous
+          </Button>
+          <Text fontSize="sm" color="fg.muted" aria-live="polite">
+            Card {stepIndex + 1} of {steps.length}
+          </Text>
+          <Button
+            variant="outline"
+            disabled={!next || isReplacing}
+            onClick={() => setSlotId(next.slotId)}
+          >
+            Next
+            <LuArrowRight />
+          </Button>
+        </DialogFooter>
         <DialogCloseTrigger aria-label="Close" />
       </DialogContent>
     </DialogRoot>
