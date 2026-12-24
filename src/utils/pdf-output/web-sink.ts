@@ -2,9 +2,34 @@ import { PDFDocument } from "pdf-lib";
 
 import { downloadBlob } from "@/utils/download-blob";
 import type { PdfManifest } from "@/utils/pdf-manifest/schema";
+import { PdfUserError } from "@/utils/pdf-user-error";
 
 import { attachManifest } from "./attach-manifest";
 import type { PdfSink } from "./types";
+
+/**
+ * A generated page's bytes, read back from the Blob it was kept in. Safari
+ * keeps large Blobs in files of its own and drops them when the device runs
+ * low on space; reading one then fails with `NotReadableError` ("The I/O read
+ * operation failed.") or `NotFoundError` ("The object can not be found
+ * here."). That's the device, not a bug, so say what to do about it.
+ */
+const readPage = async (blob: Blob) => {
+  try {
+    return await blob.arrayBuffer();
+  } catch (error) {
+    if (
+      error instanceof DOMException &&
+      (error.name === "NotReadableError" || error.name === "NotFoundError")
+    ) {
+      throw new PdfUserError(
+        "Your browser lost the PDF's pages from storage before it could put them together, which usually means the device is low on space. Free some up, lower Max DPI or turn on JPG conversion, or print fewer pages at once.",
+        { cause: error },
+      );
+    }
+    throw error;
+  }
+};
 
 async function* mergePDFsBlobs(blobs: Blob[], manifest: PdfManifest) {
   let mergedPdf = await PDFDocument.create();
@@ -30,7 +55,7 @@ async function* mergePDFsBlobs(blobs: Blob[], manifest: PdfManifest) {
     }
 
     pdfSize += blob.size;
-    const arrayBuffer = await blob.arrayBuffer();
+    const arrayBuffer = await readPage(blob);
     const pdf = await PDFDocument.load(arrayBuffer);
     const pages = await mergedPdf.copyPages(pdf, pdf.getPageIndices());
     pages.forEach((page) => mergedPdf.addPage(page));
