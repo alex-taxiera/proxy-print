@@ -7,7 +7,7 @@ import {
   readPickedFile,
 } from "./read-picked-file";
 
-/** A picked file whose reads fail as Chromium's do once it is gone. */
+/** A picked file whose reads fail as a browser's do once it is gone. */
 const goneFile = (name: string, error: Error) => {
   const file = new File(["card art"], name);
   file.arrayBuffer = () => Promise.reject(error);
@@ -45,7 +45,7 @@ describe("readPickedFile", () => {
 });
 
 describe("readPickedBytes", () => {
-  it.each(["NotFoundError", "NotReadableError"])(
+  it.each(["NotFoundError", "NotReadableError", "AbortError"])(
     "turns a %s into a PickedFileUnreadableError",
     async (name) => {
       const cause = new DOMException("gone", name);
