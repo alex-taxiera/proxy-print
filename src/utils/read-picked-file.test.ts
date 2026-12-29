@@ -1,11 +1,15 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { createFileHash } from "./create-file-hash";
+import { isBlobReadable } from "./is-blob-readable";
 import {
+  BrowserStorageFullError,
   PickedFileUnreadableError,
   readPickedBytes,
   readPickedFile,
 } from "./read-picked-file";
+
+vi.mock("./is-blob-readable", { spy: true });
 
 /** A picked file whose reads fail as a browser's do once it is gone. */
 const goneFile = (name: string, error: Error) => {
@@ -41,6 +45,16 @@ describe("readPickedFile", () => {
 
     await expect(read).rejects.toBeInstanceOf(PickedFileUnreadableError);
     await expect(read).rejects.toThrow(/card\.png couldn't be read/);
+  });
+
+  it("says the browser had no room when its copy can't be read", async () => {
+    // As Chrome's copy reads once its Blob store is full.
+    vi.mocked(isBlobReadable).mockResolvedValueOnce(false);
+
+    const read = readPickedFile(new File(["card art"], "card.png"));
+
+    await expect(read).rejects.toBeInstanceOf(BrowserStorageFullError);
+    await expect(read).rejects.toThrow(/no room left to keep card\.png/);
   });
 });
 

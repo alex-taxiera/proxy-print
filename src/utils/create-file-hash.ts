@@ -5,8 +5,11 @@ const toHex = (bytes: Uint8Array) =>
     .map((byte) => byte.toString(16).padStart(2, "0"))
     .join("");
 
-export const createFileHash = async (file: File): Promise<string> => {
-  const arrayBuffer = await file.arrayBuffer();
+export const createFileHash = async (file: File): Promise<string> =>
+  hashBytes(await file.arrayBuffer());
+
+/** The same digest as `createFileHash`, of bytes already read. */
+export const hashBytes = async (arrayBuffer: ArrayBuffer): Promise<string> => {
   // crypto.subtle only exists in secure contexts, so a page opened over plain
   // http has none. The fallback gives the same digest, so hashes stay stable.
   if (!globalThis.crypto?.subtle) {
