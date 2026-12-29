@@ -66,6 +66,12 @@ export const getScryfallImageQueryKey = (uri: string) =>
 export const getLocalImageQueryKey = (hash: string) =>
   [...localImagesQueryKey(), hash] as const;
 
+/**
+ * Whether an image includes its print margin: what the app finds, or what the
+ * user says when it finds wrong.
+ */
+export type MarginChoice = "auto" | "yes" | "no";
+
 type BaseImageQueryData = {
   data: Blob;
   mimeType: string;
@@ -82,6 +88,8 @@ export type ScryfallImageQueryData = BaseImageQueryData & {
   hasBleed: boolean;
   /** Absent on data cached before edge darkening became its own action. */
   hasDarkenedEdges?: boolean;
+  /** Absent on data cached before it could be chosen, which was auto. */
+  margin?: MarginChoice;
   isProcessing?: boolean;
 };
 
@@ -94,6 +102,8 @@ export type LocalImageQueryData = BaseImageQueryData & {
   hasBleed: boolean;
   /** Absent on data cached before edge darkening became its own action. */
   hasDarkenedEdges?: boolean;
+  /** Absent on data cached before it could be chosen, which was auto. */
+  margin?: MarginChoice;
   isProcessing?: boolean;
 };
 

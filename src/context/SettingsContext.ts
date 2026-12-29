@@ -1,5 +1,7 @@
 import * as zod from "zod";
 
+import { formatLength, formatLengthInBoth } from "@/utils/length-units";
+import { PRINT_MARGIN_MM } from "@/utils/print-margin";
 import { SCRYFALL_LANGUAGE_CODES } from "@/utils/scryfall-languages";
 import {
   UPSCALE_SETTING_VALUES,
@@ -7,9 +9,11 @@ import {
 } from "@/utils/upscale-methods";
 
 export const CARD_DIMENSIONS = {
+  // 2.48 x 3.46 in, so that with the print margin it is 2.72 x 3.7 in: a
+  // 3264 x 4440 image at exactly 1200 DPI. People know it as 63 x 88 mm.
   standard: {
-    width: 63,
-    height: 88,
+    width: 62.992,
+    height: 87.884,
   },
   japanese: {
     width: 59,
@@ -23,7 +27,8 @@ export const CARD_DIMENSIONS = {
 
 export type CardSize = keyof typeof CARD_DIMENSIONS;
 
-export const MAX_BLEED = 3;
+/** The most bleed that can print, in mm: all of the margin images carry. */
+export const MAX_BLEED = PRINT_MARGIN_MM;
 
 export const MAX_GUIDES_THICKNESS = 0.9;
 
@@ -36,12 +41,56 @@ export const getMaxBleedEdge = (guidesThickness: number | string) =>
 export const getMaxGuidesThickness = (bleedEdge: number | string) =>
   round4(Math.min(MAX_GUIDES_THICKNESS, (MAX_BLEED - Number(bleedEdge)) * 2));
 
-export const cardSizeToNameMap = Object.fromEntries(
-  Object.entries(CARD_DIMENSIONS).map(([key, dimensions]) => [
-    `${dimensions.width}-${dimensions.height}`,
-    key,
-  ]),
-) as Record<`${number}-${number}`, CardSize>;
+/**
+ * The size a Standard card is known by, and what settings, bundles and print
+ * jobs held for it before it matched the images made for it.
+ */
+const NOMINAL_STANDARD = { width: 63, height: 88 };
+
+/** The named size these mm are, counting 63 x 88 as Standard. */
+export const cardSizeName = (
+  widthMm: number,
+  heightMm: number,
+): CardSize | null => {
+  if (
+    widthMm === NOMINAL_STANDARD.width &&
+    heightMm === NOMINAL_STANDARD.height
+  ) {
+    return "standard";
+  }
+  return (
+    (Object.keys(CARD_DIMENSIONS) as CardSize[]).find(
+      (key) =>
+        CARD_DIMENSIONS[key].width === widthMm &&
+        CARD_DIMENSIONS[key].height === heightMm,
+    ) ?? null
+  );
+};
+
+/** The mm a named size goes by: 63 × 88 for Standard. */
+export const cardSizeLabel = (name: CardSize): string => {
+  const { width, height } =
+    name === "standard" ? NOMINAL_STANDARD : CARD_DIMENSIONS[name];
+  return `${width} × ${height} mm`;
+};
+
+/** Gives settings at 63 x 88 the size Standard has now. */
+export const migrateNominalStandardSize = (raw: unknown): unknown => {
+  if (
+    typeof raw !== "object" ||
+    raw === null ||
+    !("cardWidth" in raw && "cardHeight" in raw) ||
+    Number(raw.cardWidth) !== NOMINAL_STANDARD.width ||
+    Number(raw.cardHeight) !== NOMINAL_STANDARD.height
+  ) {
+    return raw;
+  }
+  return {
+    ...raw,
+    cardWidth: CARD_DIMENSIONS.standard.width.toString(),
+    cardHeight: CARD_DIMENSIONS.standard.height.toString(),
+  };
+};
 
 export type Unit = "in" | "mm";
 export type PrintMode =
@@ -139,7 +188,7 @@ const SettingsObjectSchema = zod
       .refine((val) => parseFloat(val) >= 0, "Must be 0 or greater")
       .refine(
         (val) => parseFloat(val) <= MAX_BLEED,
-        `Must be ${MAX_BLEED} or less`,
+        `Must be ${formatLengthInBoth(MAX_BLEED)} or less`,
       ),
     guidesColor: zod.string().min(1),
     guidesThickness: zod
@@ -148,7 +197,7 @@ const SettingsObjectSchema = zod
       .refine((val) => parseFloat(val) >= 0, "Must be 0 or greater")
       .refine(
         (val) => parseFloat(val) <= MAX_GUIDES_THICKNESS,
-        `Must be ${MAX_GUIDES_THICKNESS} or less`,
+        `Must be ${formatLengthInBoth(MAX_GUIDES_THICKNESS)} or less`,
       ),
     guidesAtBleedEdge: zod.boolean(),
     extendedGuidesOnly: zod.boolean(),
@@ -173,23 +222,41 @@ const SettingsObjectSchema = zod
     cardWidth: zod
       .string()
       .regex(/^\d+(\.\d+)?$/, "Must be a valid number")
-      .refine((val) => parseInt(val) >= 1, "Must be 1 or greater")
-      .refine((val) => parseInt(val) <= 250, "Must be 250 or less"),
+      .refine(
+        (val) => parseInt(val) >= 1,
+        `Must be ${formatLengthInBoth(1)} or greater`,
+      )
+      .refine(
+        (val) => parseInt(val) <= 250,
+        `Must be ${formatLengthInBoth(250)} or less`,
+      ),
     cardHeight: zod
       .string()
       .regex(/^\d+(\.\d+)?$/, "Must be a valid number")
-      .refine((val) => parseInt(val) >= 1, "Must be 1 or greater")
-      .refine((val) => parseInt(val) <= 250, "Must be 250 or less"),
+      .refine(
+        (val) => parseInt(val) >= 1,
+        `Must be ${formatLengthInBoth(1)} or greater`,
+      )
+      .refine(
+        (val) => parseInt(val) <= 250,
+        `Must be ${formatLengthInBoth(250)} or less`,
+      ),
     rowGap: zod
       .string()
       .regex(/^\d+(\.\d+)?$/, "Must be a valid number")
       .refine((val) => parseInt(val) >= 0, "Must be 0 or greater")
-      .refine((val) => parseInt(val) <= 100, "Must be 100 or less"),
+      .refine(
+        (val) => parseInt(val) <= 100,
+        `Must be ${formatLengthInBoth(100)} or less`,
+      ),
     columnGap: zod
       .string()
       .regex(/^\d+(\.\d+)?$/, "Must be a valid number")
       .refine((val) => parseInt(val) >= 0, "Must be 0 or greater")
-      .refine((val) => parseInt(val) <= 100, "Must be 100 or less"),
+      .refine(
+        (val) => parseInt(val) <= 100,
+        `Must be ${formatLengthInBoth(100)} or less`,
+      ),
     maxDpi: zod
       .string()
       .regex(/^\d+$/, "Must be a whole number")
@@ -235,12 +302,18 @@ const SettingsObjectSchema = zod
       .string()
       .regex(/^\d+(\.\d+)?$/, "Must be a valid number")
       .refine((val) => parseInt(val) >= 0, "Must be 0 or greater")
-      .refine((val) => parseInt(val) <= 100, "Must be 100 or less"),
+      .refine(
+        (val) => parseInt(val) <= 100,
+        `Must be ${formatLengthInBoth(100)} or less`,
+      ),
     backColumnGap: zod
       .string()
       .regex(/^\d+(\.\d+)?$/, "Must be a valid number")
       .refine((val) => parseInt(val) >= 0, "Must be 0 or greater")
-      .refine((val) => parseInt(val) <= 100, "Must be 100 or less"),
+      .refine(
+        (val) => parseInt(val) <= 100,
+        `Must be ${formatLengthInBoth(100)} or less`,
+      ),
     useBackBleedEdge: zod.boolean(),
     backBleedEdge: zod
       .string()
@@ -248,7 +321,7 @@ const SettingsObjectSchema = zod
       .refine((val) => parseFloat(val) >= 0, "Must be 0 or greater")
       .refine(
         (val) => parseFloat(val) <= MAX_BLEED,
-        `Must be ${MAX_BLEED} or less`,
+        `Must be ${formatLengthInBoth(MAX_BLEED)} or less`,
       ),
   })
   .superRefine((data, ctx) => {
@@ -266,7 +339,7 @@ const SettingsObjectSchema = zod
     if (Number(guideLength) > Number(cardWidth) / 2) {
       ctx.addIssue({
         code: "custom",
-        message: `Guide length must be less than or equal to half of card width (${Number(cardWidth) / 2}mm)`,
+        message: `Guide length must be less than or equal to half of card width (${formatLength(Number(cardWidth) / 2, data.unit)})`,
         path: ["guideLength"],
       });
     }
@@ -274,12 +347,12 @@ const SettingsObjectSchema = zod
     if (Number(bleedEdge) > getMaxBleedEdge(guidesThickness)) {
       ctx.addIssue({
         code: "custom",
-        message: `Bleed edge and guides thickness must be less than or equal to ${MAX_BLEED} (guides count at half thickness)`,
+        message: `Bleed edge and guides thickness must be less than or equal to ${formatLengthInBoth(MAX_BLEED)} (guides count at half thickness)`,
         path: ["guidesThickness"],
       });
       ctx.addIssue({
         code: "custom",
-        message: `Bleed edge and guides thickness must be less than or equal to ${MAX_BLEED} (guides count at half thickness)`,
+        message: `Bleed edge and guides thickness must be less than or equal to ${formatLengthInBoth(MAX_BLEED)} (guides count at half thickness)`,
         path: ["bleedEdge"],
       });
     }
@@ -290,7 +363,7 @@ const SettingsObjectSchema = zod
     ) {
       ctx.addIssue({
         code: "custom",
-        message: `Back bleed edge and guides thickness must be less than or equal to ${MAX_BLEED} (guides count at half thickness)`,
+        message: `Back bleed edge and guides thickness must be less than or equal to ${formatLengthInBoth(MAX_BLEED)} (guides count at half thickness)`,
         path: ["backBleedEdge"],
       });
     }
@@ -312,9 +385,12 @@ const SettingsObjectSchema = zod
     }
   });
 
-/** Settings, accepting the pre-v12 `upscaleScryfallImages` boolean as input. */
+/**
+ * Settings, accepting the pre-v12 `upscaleScryfallImages` boolean and the
+ * pre-v14 size of a Standard card as input.
+ */
 export const SettingsSchema = zod.preprocess(
-  migrateLegacyUpscaleSetting,
+  (raw) => migrateNominalStandardSize(migrateLegacyUpscaleSetting(raw)),
   SettingsObjectSchema,
 );
 

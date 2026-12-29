@@ -14,6 +14,7 @@ import {
 import { toaster } from "@/components/ui/toaster";
 
 import { ImagesContext, LocalImageData } from "@/context/ImagesContext";
+import { cardSizeLabel } from "@/context/SettingsContext";
 import {
   CardAnvilPrintRequest,
   onCardAnvilPrint,
@@ -30,6 +31,7 @@ import {
 } from "@/utils/cardanvil-print";
 import { createFileHash } from "@/utils/create-file-hash";
 import { persistImageQueryData } from "@/utils/imageQueryCache";
+import { formatDimensions } from "@/utils/length-units";
 import { formatCount } from "@/utils/pluralize";
 import { resolveNameCollisions } from "@/utils/transfer/resolve-name-collisions";
 
@@ -49,6 +51,7 @@ export const CardAnvilPrintDialog = () => {
   const projects = useSettingsStore((s) => s.projects);
   const cardWidth = useSettingsStore((s) => s.settings.cardWidth);
   const cardHeight = useSettingsStore((s) => s.settings.cardHeight);
+  const unit = useSettingsStore((s) => s.settings.unit);
   const setSettings = useSettingsStore((s) => s.setSettings);
   const importProjects = useSettingsStore((s) => s.importProjects);
   const setActiveProjectName = useSettingsStore((s) => s.setActiveProjectName);
@@ -138,6 +141,7 @@ export const CardAnvilPrintDialog = () => {
               mimeType: image.mime,
               isUpscaled: false,
               hasBleed: false,
+              margin: "yes",
             };
             const queryKey = getQueryKeyForImageData(local);
             queryClient.setQueryData(queryKey, data);
@@ -203,15 +207,26 @@ export const CardAnvilPrintDialog = () => {
             {sizeChange.kind === "change" && (
               <Text fontSize="sm" color="fg.muted">
                 The card size changes to {sizeChange.named ?? "custom"} (
-                {sizeChange.cardWidth} × {sizeChange.cardHeight} mm) to match
-                them.
+                {sizeChange.named
+                  ? cardSizeLabel(sizeChange.named)
+                  : formatDimensions(
+                      Number(sizeChange.cardWidth),
+                      Number(sizeChange.cardHeight),
+                      unit,
+                    )}
+                ) to match them.
               </Text>
             )}
             {sizeChange.kind === "unsupported" && (
               <Text fontSize="sm" color="orange.fg">
-                These cards are {request.cardSize.widthMm} ×{" "}
-                {request.cardSize.heightMm} mm, which is larger than this app
-                can print. The card size stays as it is.
+                These cards are{" "}
+                {formatDimensions(
+                  request.cardSize.widthMm,
+                  request.cardSize.heightMm,
+                  unit,
+                )}
+                , which is larger than this app can print. The card size stays
+                as it is.
               </Text>
             )}
             {isProjectDirty && (

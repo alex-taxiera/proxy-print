@@ -7,13 +7,11 @@ import {
   LuCheck,
   LuContrast,
   LuEllipsis,
-  LuExpand,
   LuFlipHorizontal2,
   LuGalleryVerticalEnd,
   LuImage,
   LuImageDown,
   LuPlus,
-  LuShrink,
   LuSunDim,
   LuTrash,
   LuUndo,
@@ -48,7 +46,9 @@ import { reportPickedFileError } from "@/utils/report-picked-file-error";
 import { UpscaleMethod } from "@/utils/upscale-methods";
 
 import { AddMoreDialog } from "./AddMoreDialog";
+import { MarginMenuItem } from "./MarginMenuItem";
 import { UpscaleMenuItems } from "./UpscaleMenuItems";
+import { useSetMargin } from "./useSetMargin";
 
 export type CardContextMenuProps = React.PropsWithChildren<{
   image: Image;
@@ -94,6 +94,7 @@ export const CardContextMenu = ({
   const backInputRef = useRef<HTMLInputElement>(null);
 
   const { upscaleImage } = useUpscaleImage();
+  const setMargin = useSetMargin();
 
   const isBackFace = face === "back";
 
@@ -113,8 +114,6 @@ export const CardContextMenu = ({
 
   const hasOriginalData = queryData && "original" in queryData;
 
-  const canAddBleed = hasOriginalData ? !queryData.hasBleed : false;
-  const canRemoveBleed = hasOriginalData ? queryData.hasBleed : false;
   const canUpscale = hasOriginalData ? !queryData.isUpscaled : false;
   const canRemoveUpscale = hasOriginalData ? queryData.isUpscaled : false;
   const canDarkenEdges = hasOriginalData ? !queryData.hasDarkenedEdges : false;
@@ -132,42 +131,6 @@ export const CardContextMenu = ({
       queryClient.setQueryData<ImageQueryData>(
         getQueryKeyForImage(image),
         () => ({ ...queryData, isProcessing: processing }),
-      );
-    }
-  };
-
-  const onAddBleedClick = async () => {
-    if (queryData && "original" in queryData && !queryData.hasBleed) {
-      setProcessing(true);
-      const base = queryData.upscaledOriginal ?? queryData.original;
-      const data = await renderCardImage(
-        base,
-        queryData.mimeType,
-        Number(settings.cardWidth),
-        Number(settings.cardHeight),
-        { hasBleed: true, hasDarkenedEdges: queryData.hasDarkenedEdges },
-      );
-      queryClient.setQueryData<ImageQueryData>(
-        getQueryKeyForImage(image),
-        () => ({ ...queryData, data, hasBleed: true }),
-      );
-    }
-  };
-
-  const onRemoveBleedClick = async () => {
-    if (queryData && "original" in queryData && queryData.hasBleed) {
-      setProcessing(true);
-      const base = queryData.upscaledOriginal ?? queryData.original;
-      const data = await renderCardImage(
-        base,
-        queryData.mimeType,
-        Number(settings.cardWidth),
-        Number(settings.cardHeight),
-        { hasBleed: false, hasDarkenedEdges: queryData.hasDarkenedEdges },
-      );
-      queryClient.setQueryData<ImageQueryData>(
-        getQueryKeyForImage(image),
-        () => ({ ...queryData, data, hasBleed: false }),
       );
     }
   };
@@ -261,7 +224,9 @@ export const CardContextMenu = ({
           upscaledOriginal: undefined,
           isUpscaled: false,
           upscaleMethod: undefined,
+          // Printed as it is, so its edge is what stands in for the margin.
           hasBleed: false,
+          margin: "yes",
           hasDarkenedEdges: false,
         }),
       );
@@ -393,25 +358,13 @@ export const CardContextMenu = ({
               <MenuItemText>Remove upscale</MenuItemText>
             </MenuItem>
           ) : null}
-          {canAddBleed && !isBackFace ? (
-            <MenuItem
-              value="add-bleed"
-              onSelect={() => void onAddBleedClick()}
-              disabled={isLoadingProject}
-            >
-              <LuExpand />
-              <MenuItemText>Add bleed</MenuItemText>
-            </MenuItem>
-          ) : null}
-          {canRemoveBleed && !isBackFace ? (
-            <MenuItem
-              value="remove-bleed"
-              onSelect={() => void onRemoveBleedClick()}
-              disabled={isLoadingProject}
-            >
-              <LuShrink />
-              <MenuItemText>Remove bleed</MenuItemText>
-            </MenuItem>
+          {hasOriginalData ? (
+            <MarginMenuItem
+              value={queryData.margin ?? "auto"}
+              hasMargin={!queryData.hasBleed}
+              onChange={(choice) => void setMargin([image], choice)}
+              disabled={isLoadingProject || queryData.isProcessing}
+            />
           ) : null}
           {canDarkenEdges && !isBackFace ? (
             <MenuItem

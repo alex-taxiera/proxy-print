@@ -74,9 +74,13 @@ import {
 import { toaster } from "@/components/ui/toaster";
 import { Tooltip } from "@/components/ui/tooltip";
 
+import { LengthInput } from "@/components/LengthInput";
+
 import { ImagesContext } from "@/context/ImagesContext";
 import {
   CARD_DIMENSIONS,
+  cardSizeLabel,
+  type CardSize,
   getMaxBleedEdge,
   getMaxGuidesThickness,
 } from "@/context/SettingsContext";
@@ -557,17 +561,14 @@ export const SettingsForm = () => {
   };
 
   const cardSizeCollection = createListCollection({
-    items: Object.entries(CARD_DIMENSIONS)
-      .map(([label, dimensions]) => ({
-        label,
-        value: `${dimensions.width}-${dimensions.height}`,
+    items: [
+      ...(Object.keys(CARD_DIMENSIONS) as CardSize[]).map((name) => ({
+        label: `${name.charAt(0).toUpperCase()}${name.slice(1)} (${cardSizeLabel(name)})`,
+        value: name,
         hidden: false,
-      }))
-      .concat({
-        label: "Custom",
-        value: cardSizeValue,
-        hidden: true,
-      }),
+      })),
+      { label: "Custom", value: "custom", hidden: true },
+    ],
   });
 
   const activeBasePdf = useSettingsStore(selectActiveBasePdf);
@@ -681,7 +682,7 @@ export const SettingsForm = () => {
                   </HStack>
                   <SelectControl>
                     <SelectTrigger>
-                      <SelectValueText textTransform="capitalize" />
+                      <SelectValueText />
                     </SelectTrigger>
                     <SelectIndicatorGroup />
                   </SelectControl>
@@ -690,9 +691,7 @@ export const SettingsForm = () => {
                       .filter((item) => !item.hidden)
                       .map((item) => (
                         <SelectItem key={item.value} item={item}>
-                          <SelectItemText textTransform="capitalize">
-                            {item.label}
-                          </SelectItemText>
+                          <SelectItemText>{item.label}</SelectItemText>
                         </SelectItem>
                       ))}
                   </SelectContent>
@@ -712,32 +711,26 @@ export const SettingsForm = () => {
                     invalid={formErrors.cardWidth.length > 0}
                     errorText={formErrors.cardWidth[0]?.message}
                   >
-                    <NumberInputRoot
+                    <LengthInput
+                      unit={formState.unit}
                       min={1}
                       value={formState.cardWidth}
                       onValueChange={buildNumberInputChangeHandler("cardWidth")}
-                    >
-                      <InputGroup endAddon="mm">
-                        <NumberInputField />
-                      </InputGroup>
-                    </NumberInputRoot>
+                    />
                   </Field>
                   <Field
                     label="Card Height"
                     invalid={formErrors.cardHeight.length > 0}
                     errorText={formErrors.cardHeight[0]?.message}
                   >
-                    <NumberInputRoot
+                    <LengthInput
+                      unit={formState.unit}
                       min={1}
                       value={formState.cardHeight}
                       onValueChange={buildNumberInputChangeHandler(
                         "cardHeight",
                       )}
-                    >
-                      <InputGroup endAddon="mm">
-                        <NumberInputField />
-                      </InputGroup>
-                    </NumberInputRoot>
+                    />
                   </Field>
                 </VStack>
               </Collapsible.Content>
@@ -763,34 +756,28 @@ export const SettingsForm = () => {
               invalid={formErrors.bleedEdge.length > 0}
               errorText={formErrors.bleedEdge[0]?.message}
             >
-              <NumberInputRoot
+              <LengthInput
+                unit={formState.unit}
                 min={0}
                 max={maxBleedEdge}
                 step={0.5}
                 value={formState.bleedEdge}
                 onValueChange={buildNumberInputChangeHandler("bleedEdge")}
-              >
-                <InputGroup endAddon="mm">
-                  <NumberInputField />
-                </InputGroup>
-              </NumberInputRoot>
+              />
             </Field>
             <Field
               label="Guides Width"
               invalid={formErrors.guidesThickness.length > 0}
               errorText={formErrors.guidesThickness[0]?.message}
             >
-              <NumberInputRoot
+              <LengthInput
+                unit={formState.unit}
                 min={0}
                 max={maxGuidesThickness}
                 step={0.01}
                 value={formState.guidesThickness}
                 onValueChange={buildNumberInputChangeHandler("guidesThickness")}
-              >
-                <InputGroup endAddon="mm">
-                  <NumberInputField />
-                </InputGroup>
-              </NumberInputRoot>
+              />
             </Field>
             <Field
               invalid={formErrors.guidesColor.length > 0}
@@ -895,36 +882,30 @@ export const SettingsForm = () => {
                             invalid={formErrors.rowGap.length > 0}
                             errorText={formErrors.rowGap[0]?.message}
                           >
-                            <NumberInputRoot
+                            <LengthInput
+                              unit={formState.unit}
                               min={0}
                               max={100}
                               value={formState.rowGap}
                               onValueChange={buildNumberInputChangeHandler(
                                 "rowGap",
                               )}
-                            >
-                              <InputGroup endAddon="mm">
-                                <NumberInputField />
-                              </InputGroup>
-                            </NumberInputRoot>
+                            />
                           </Field>
                           <Field
                             label="Horizontal"
                             invalid={formErrors.columnGap.length > 0}
                             errorText={formErrors.columnGap[0]?.message}
                           >
-                            <NumberInputRoot
+                            <LengthInput
+                              unit={formState.unit}
                               min={0}
                               max={100}
                               value={formState.columnGap}
                               onValueChange={buildNumberInputChangeHandler(
                                 "columnGap",
                               )}
-                            >
-                              <InputGroup endAddon="mm">
-                                <NumberInputField />
-                              </InputGroup>
-                            </NumberInputRoot>
+                            />
                           </Field>
                         </HStack>
                       </Fieldset>
@@ -942,17 +923,14 @@ export const SettingsForm = () => {
                             errorText={formErrors.offsetX[0]?.message}
                             flex="1"
                           >
-                            <NumberInputRoot
+                            <LengthInput
+                              unit={formState.unit}
                               step={1}
                               value={formState.offsetX}
                               onValueChange={buildNumberInputChangeHandler(
                                 "offsetX",
                               )}
-                            >
-                              <InputGroup endAddon="mm">
-                                <NumberInputField />
-                              </InputGroup>
-                            </NumberInputRoot>
+                            />
                           </Field>
                           <Field
                             label="Vertical"
@@ -960,17 +938,14 @@ export const SettingsForm = () => {
                             errorText={formErrors.offsetY[0]?.message}
                             flex="1"
                           >
-                            <NumberInputRoot
+                            <LengthInput
+                              unit={formState.unit}
                               step={1}
                               value={formState.offsetY}
                               onValueChange={buildNumberInputChangeHandler(
                                 "offsetY",
                               )}
-                            >
-                              <InputGroup endAddon="mm">
-                                <NumberInputField />
-                              </InputGroup>
-                            </NumberInputRoot>
+                            />
                           </Field>
                         </HStack>
                         <Field
@@ -1007,17 +982,14 @@ export const SettingsForm = () => {
                             errorText={formErrors.backOffsetX[0]?.message}
                             flex="1"
                           >
-                            <NumberInputRoot
+                            <LengthInput
+                              unit={formState.unit}
                               step={1}
                               value={formState.backOffsetX}
                               onValueChange={buildNumberInputChangeHandler(
                                 "backOffsetX",
                               )}
-                            >
-                              <InputGroup endAddon="mm">
-                                <NumberInputField />
-                              </InputGroup>
-                            </NumberInputRoot>
+                            />
                           </Field>
                           <Field
                             label="Vertical"
@@ -1025,17 +997,14 @@ export const SettingsForm = () => {
                             errorText={formErrors.backOffsetY[0]?.message}
                             flex="1"
                           >
-                            <NumberInputRoot
+                            <LengthInput
+                              unit={formState.unit}
                               step={1}
                               value={formState.backOffsetY}
                               onValueChange={buildNumberInputChangeHandler(
                                 "backOffsetY",
                               )}
-                            >
-                              <InputGroup endAddon="mm">
-                                <NumberInputField />
-                              </InputGroup>
-                            </NumberInputRoot>
+                            />
                           </Field>
                         </HStack>
                         <Field
@@ -1076,7 +1045,8 @@ export const SettingsForm = () => {
                           errorText={formErrors.backBleedEdge[0]?.message}
                           disabled={!formState.useBackBleedEdge}
                         >
-                          <NumberInputRoot
+                          <LengthInput
+                            unit={formState.unit}
                             min={0}
                             max={maxBleedEdge}
                             step={0.1}
@@ -1084,11 +1054,7 @@ export const SettingsForm = () => {
                             onValueChange={buildNumberInputChangeHandler(
                               "backBleedEdge",
                             )}
-                          >
-                            <InputGroup endAddon="mm">
-                              <NumberInputField />
-                            </InputGroup>
-                          </NumberInputRoot>
+                          />
                         </Field>
                       </Box>
                     </Bleed>
@@ -1110,18 +1076,15 @@ export const SettingsForm = () => {
                             errorText={formErrors.backRowGap[0]?.message}
                             disabled={!formState.useBackCardSpacing}
                           >
-                            <NumberInputRoot
+                            <LengthInput
+                              unit={formState.unit}
                               min={0}
                               max={100}
                               value={formState.backRowGap}
                               onValueChange={buildNumberInputChangeHandler(
                                 "backRowGap",
                               )}
-                            >
-                              <InputGroup endAddon="mm">
-                                <NumberInputField />
-                              </InputGroup>
-                            </NumberInputRoot>
+                            />
                           </Field>
                           <Field
                             label="Horizontal"
@@ -1129,18 +1092,15 @@ export const SettingsForm = () => {
                             errorText={formErrors.backColumnGap[0]?.message}
                             disabled={!formState.useBackCardSpacing}
                           >
-                            <NumberInputRoot
+                            <LengthInput
+                              unit={formState.unit}
                               min={0}
                               max={100}
                               value={formState.backColumnGap}
                               onValueChange={buildNumberInputChangeHandler(
                                 "backColumnGap",
                               )}
-                            >
-                              <InputGroup endAddon="mm">
-                                <NumberInputField />
-                              </InputGroup>
-                            </NumberInputRoot>
+                            />
                           </Field>
                         </HStack>
                       </Box>
@@ -1170,7 +1130,8 @@ export const SettingsForm = () => {
                       invalid={formErrors.guideLength.length > 0}
                       errorText={formErrors.guideLength[0]?.message}
                     >
-                      <NumberInputRoot
+                      <LengthInput
+                        unit={formState.unit}
                         min={0}
                         max={maxGuideLength}
                         step={0.5}
@@ -1178,11 +1139,7 @@ export const SettingsForm = () => {
                         onValueChange={buildNumberInputChangeHandler(
                           "guideLength",
                         )}
-                      >
-                        <InputGroup endAddon="mm">
-                          <NumberInputField />
-                        </InputGroup>
-                      </NumberInputRoot>
+                      />
                     </Field>
                     <Checkbox
                       size="md"

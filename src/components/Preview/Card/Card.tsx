@@ -336,6 +336,7 @@ export const Card = ({
                 src={imageSrc}
                 alt={name}
                 width="calc(var(--card-width, 63mm) + var(--image-zoom-width))"
+                height="calc(var(--card-height, 88mm) + var(--image-zoom-width))"
                 maxWidth="unset"
                 objectFit="cover"
                 position="relative"
