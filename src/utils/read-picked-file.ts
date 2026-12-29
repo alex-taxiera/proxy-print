@@ -1,4 +1,5 @@
-import { createFileHash } from "./create-file-hash";
+import { hashBytes } from "./create-file-hash";
+import { isBlobReadable } from "./is-blob-readable";
 
 /**
  * A file the user picked or dropped that the browser could no longer read:
@@ -12,6 +13,22 @@ export class PickedFileUnreadableError extends Error {
     super(
       `${fileName} couldn't be read. It may have been moved, renamed or deleted since you picked it, or be an online-only file (OneDrive, Google Drive, iCloud) that hasn't downloaded. Check it's still there, then pick it again.`,
       options,
+    );
+  }
+}
+
+/**
+ * The browser had no room left to keep a copy of a picked file. Chrome holds
+ * Blobs in a store of its own, and a Blob made once that store is full can't
+ * be read: very many or very large images fill it. Its message says what to
+ * do; it isn't a bug.
+ */
+export class BrowserStorageFullError extends Error {
+  name = "BrowserStorageFullError";
+
+  constructor(fileName: string) {
+    super(
+      `Your browser has no room left to keep ${fileName}. It holds the images you add in storage of its own, which very many or very large images fill. Remove cards you don't need, add fewer or smaller images at a time, or free some disk space, then try again.`,
     );
   }
 }
@@ -47,13 +64,21 @@ export const readPickedBytes = async (file: File): Promise<ArrayBuffer> => {
  * downloader overwriting it, a sync client making it online-only), every
  * later read fails with NotReadableError, and the card can't be shown or
  * printed. Reading it once, while it is known to be there, avoids that.
+ *
+ * A copy the browser had no room to keep rejects with
+ * `BrowserStorageFullError`: checked here, it is named for the file, rather
+ * than failing later wherever the card is shown or printed.
  */
 export const readPickedFile = async (
   file: File,
 ): Promise<{ file: File; hash: string }> => {
-  const copy = new File([await readPickedBytes(file)], file.name, {
+  const bytes = await readPickedBytes(file);
+  const copy = new File([bytes], file.name, {
     type: file.type,
     lastModified: file.lastModified,
   });
-  return { file: copy, hash: await createFileHash(copy) };
+  if (!(await isBlobReadable(copy))) {
+    throw new BrowserStorageFullError(file.name);
+  }
+  return { file: copy, hash: await hashBytes(bytes) };
 };
