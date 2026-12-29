@@ -11,22 +11,15 @@ import {
   PAGE_DIMENSIONS,
   SettingsSchema,
   DEFAULT_SETTINGS,
-  cardSizeToNameMap,
+  cardSizeName,
+  type CardSize,
   CARD_DIMENSIONS,
   pageSizeToNameMap,
   Unit,
 } from "@/context/SettingsContext";
-import {
-  ScryfallImageQueryData,
-  scryfallImagesQueryKey,
-  ScryfallImageQueryKey,
-  LocalImageQueryData,
-  localImagesQueryKey,
-  LocalImageQueryKey,
-} from "@/queries/images";
+import { isEditableImage, rerenderImage } from "@/queries/image-margin";
+import { ImageQueryData, imagesQueryKey } from "@/queries/images";
 import { useSettingsStore } from "@/store/settingsStore";
-import { needsBleedFromFile } from "@/utils/add-bleed";
-import { renderCardImage } from "@/utils/card-image";
 
 /**
  * Wait for every image, keeping the ones that re-rendered. One image the
@@ -49,89 +42,33 @@ const useHandleBleedEdgeForCardSizeChange = () => {
   const queryClient = useQueryClient();
 
   return async (settings: Settings) => {
-    // reprocess all image data in scryfall or local queries
-    const scryfallQueries = queryClient.getQueriesData<ScryfallImageQueryData>({
-      queryKey: scryfallImagesQueryKey(),
-    });
-
     const cardWidth = Number(settings.cardWidth);
     const cardHeight = Number(settings.cardHeight);
     // Mid-edit values (an emptied field is 0) would render every card at a
     // meaningless size; wait for a real one.
     if (!(cardWidth > 0 && cardHeight > 0)) return;
 
-    // Imported cards (see src/utils/transfer) are stored without an
-    // `original`, since only the final rendered image is bundled — skip
-    // those rather than crashing on a missing original.
-    const nextScryfallData = await settledValues(
-      scryfallQueries
-        .filter(([, old]) => old && "original" in old)
-        .map(async ([key, old]) => {
-          const data = await renderCardImage(
-            old!.original,
-            old!.mimeType,
-            cardWidth,
-            cardHeight,
-            { hasBleed: true, hasDarkenedEdges: old!.hasDarkenedEdges },
-          );
-          return [key, data] as [ScryfallImageQueryKey, Blob];
-        }),
+    // Cards without an original can't be rendered again: MPCFill's, and
+    // imported ones (see src/utils/transfer), which are bundled as rendered.
+    const rendered = await settledValues(
+      queryClient
+        .getQueriesData<ImageQueryData>({ queryKey: imagesQueryKey() })
+        .map(async ([key, image]) =>
+          isEditableImage(image)
+            ? {
+                key,
+                next: await rerenderImage(key, image, cardWidth, cardHeight),
+              }
+            : null,
+        ),
     );
 
-    for (const [key, next] of nextScryfallData) {
-      queryClient.setQueryData<ScryfallImageQueryData, ScryfallImageQueryKey>(
-        key,
-        (old) => {
-          if (!old) {
-            return undefined;
-          }
-
-          return {
-            ...old,
-            data: next,
-          };
-        },
+    for (const result of rendered) {
+      if (!result) continue;
+      queryClient.setQueryData<ImageQueryData>(
+        result.key,
+        (old) => old && { ...old, ...result.next },
       );
-    }
-
-    const localQueries = queryClient.getQueriesData<LocalImageQueryData>({
-      queryKey: localImagesQueryKey(),
-    });
-
-    const nextLocalData = await settledValues(
-      localQueries
-        .filter(([, old]) => old && "original" in old)
-        .map(async ([key, old]) => {
-          const needsBleedEdge = await needsBleedFromFile(
-            old!.original,
-            cardWidth,
-            cardHeight,
-          );
-          const data = await renderCardImage(
-            old!.original,
-            old!.mimeType,
-            cardWidth,
-            cardHeight,
-            {
-              hasBleed: needsBleedEdge,
-              hasDarkenedEdges: old!.hasDarkenedEdges,
-            },
-          );
-          return [key, data] as [LocalImageQueryKey, Blob];
-        }),
-    );
-
-    for (const [key, next] of nextLocalData) {
-      queryClient.setQueryData<LocalImageQueryData>(key, (old) => {
-        if (!old) {
-          return undefined;
-        }
-
-        return {
-          ...old,
-          data: next,
-        };
-      });
     }
   };
 };
@@ -222,8 +159,7 @@ export const useSettingsFormState = () => {
     };
 
   const cardSizeChangeHandler = (details: SelectValueChangeDetails) => {
-    const value = details.value[0] as `${number}-${number}`;
-    const cardSize = cardSizeToNameMap[value];
+    const cardSize = details.value[0] as CardSize;
 
     void handle({
       cardHeight: CARD_DIMENSIONS[cardSize].height.toString(),
@@ -253,7 +189,9 @@ export const useSettingsFormState = () => {
       void handle({ [key]: details.value.toString("hex") });
     };
 
-  const cardSizeValue = `${formState.cardWidth}-${formState.cardHeight}`;
+  const cardSizeValue: CardSize | "custom" =
+    cardSizeName(Number(formState.cardWidth), Number(formState.cardHeight)) ??
+    "custom";
 
   const pageSizeValue = isLandscape
     ? `${formState.pageHeight}${formState.unit}-${formState.pageWidth}${formState.unit}`

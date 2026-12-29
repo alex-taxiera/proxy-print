@@ -33,7 +33,8 @@ export function HowToUseAutoCutterDialog({
               <Text>
                 Within Print My Proxy set up your bleed and alignment settings.
                 For example, if you are using an A4 sized paper with a
-                Silhouette Cameo you could use 1.5mm bleed and no spacing.
+                Silhouette Cameo you could use 0.06 in (1.5 mm) bleed and no
+                spacing.
               </Text>
             </VStack>
             <VStack align="stretch">
@@ -58,8 +59,8 @@ export function HowToUseAutoCutterDialog({
                 select them all and center them on the page.
               </Alert>
               <Alert variant="surface" title="Use the minimum value for inset">
-                Print My Proxy requires using 10mm (the minimum value) for inset
-                in Silhouette Studio
+                Print My Proxy requires using 0.394 in (10 mm, the minimum
+                value) for inset in Silhouette Studio
               </Alert>
             </VStack>
             <VStack align="stretch">
@@ -73,10 +74,11 @@ export function HowToUseAutoCutterDialog({
                 variant="surface"
                 title="Want to get 3x3 layouts? Try Borderless mode"
               >
-                Borderless mode moves the registration marks to 3.5mm from the
-                edge instead of 10mm, letting you cut closer to the edge of the
-                page. It requires extra setup in your cutter software — the base
-                PDF creation dialog explains the steps when you enable it.
+                Borderless mode moves the registration marks to 0.138 in (3.5
+                mm) from the edge instead of 0.394 in (10 mm), letting you cut
+                closer to the edge of the page. It requires extra setup in your
+                cutter software — the base PDF creation dialog explains the
+                steps when you enable it.
               </Alert>
             </VStack>
             <VStack align="stretch">

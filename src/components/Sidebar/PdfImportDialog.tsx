@@ -14,6 +14,9 @@ import {
 import { Radio, RadioGroup } from "@/components/ui/radio";
 
 import type { SlotInputData } from "@/context/ImagesContext";
+import type { Unit } from "@/context/SettingsContext";
+import { useSettingsStore } from "@/store/settingsStore";
+import { formatDimensions, formatLength } from "@/utils/length-units";
 import { median } from "@/utils/pdf-import/card-geometry";
 import {
   guessBackMode,
@@ -29,6 +32,7 @@ import {
 import { resolveManifestImport } from "@/utils/pdf-import/read-pdf-metadata";
 import type { ImportedImage, PdfExtraction } from "@/utils/pdf-import/types";
 import { formatCount } from "@/utils/pluralize";
+import { PRINT_MARGIN_MM } from "@/utils/print-margin";
 
 export type PdfImportResult = {
   fileName: string;
@@ -129,30 +133,33 @@ const PreviewGrid = ({ previews }: { previews: Preview[] }) => (
   </Stack>
 );
 
-const bleedSummary = (extraction: PdfExtraction): string | null => {
+const bleedSummary = (extraction: PdfExtraction, unit: Unit): string | null => {
   const cards = extraction.pages
     .flatMap((page) => page.cards)
     .filter((card) => card.kind !== "asIs");
   if (cards.length === 0) return null;
   if (cards.every((card) => card.kind === "bare")) {
-    return "The card images have no bleed, so 3 mm will be generated.";
+    return `The card images have no bleed, so ${formatLength(PRINT_MARGIN_MM, unit)} will be generated.`;
   }
   const bleed = median(cards.map((card) => card.availableBleedMm));
   const action =
-    bleed < 2.9 ? `, extended to 3 mm` : bleed > 3.1 ? `, trimmed to 3 mm` : "";
-  return `Bleed in the card images: about ${bleed.toFixed(1)} mm${action}.`;
+    Math.abs(bleed - PRINT_MARGIN_MM) <= 0.1
+      ? ""
+      : `, ${bleed < PRINT_MARGIN_MM ? "extended" : "trimmed"} to ${formatLength(PRINT_MARGIN_MM, unit)}`;
+  return `Bleed in the card images: about ${formatLength(bleed, unit)}${action}.`;
 };
 
 const warningsOf = (
   extraction: PdfExtraction,
   cardSizeMm: { w: number; h: number },
+  unit: Unit,
 ): string[] => {
   const { warnings } = extraction;
   const lines: string[] = [];
   if (warnings.sizeMismatch > 0 && warnings.mismatchSizeMm) {
     const { w, h } = warnings.mismatchSizeMm;
     lines.push(
-      `${formatCount(warnings.sizeMismatch, "image")} didn't match your ${cardSizeMm.w}×${cardSizeMm.h} mm card size (they're about ${w.toFixed(0)}×${h.toFixed(0)} mm) and will be imported as-is.`,
+      `${formatCount(warnings.sizeMismatch, "image")} didn't match your ${formatDimensions(cardSizeMm.w, cardSizeMm.h, unit)} card size (they're about ${formatDimensions(w, h, unit)}) and will be imported as-is.`,
     );
   }
   if (warnings.skewedSkipped > 0) {
@@ -203,6 +210,7 @@ const PdfImportBody = ({
     guessBackMode(extraction.pages),
   );
   const [useAsDefault, setUseAsDefault] = useState(!hasExistingCardBack);
+  const unit = useSettingsStore((s) => s.settings.unit);
 
   const restored = extraction.manifest
     ? resolveManifestImport(extraction, extraction.manifest)
@@ -290,10 +298,10 @@ const PdfImportBody = ({
     ppmSize &&
     (Math.abs(ppmSize.w - cardSizeMm.w) > 0.5 ||
       Math.abs(ppmSize.h - cardSizeMm.h) > 0.5)
-      ? `These are ${extraction.ppm?.project.card_size} cards (${ppmSize.w.toFixed(1)} × ${ppmSize.h.toFixed(1)} mm), but your card size is ${cardSizeMm.w} × ${cardSizeMm.h} mm. Change it in the sidebar so they print at the right size.`
+      ? `These are ${extraction.ppm?.project.card_size} cards (${formatDimensions(ppmSize.w, ppmSize.h, unit)}), but your card size is ${formatDimensions(cardSizeMm.w, cardSizeMm.h, unit)}. Change it in the sidebar so they print at the right size.`
       : null;
-  const bleed = bleedSummary(extraction);
-  const warnings = warningsOf(extraction, cardSizeMm);
+  const bleed = bleedSummary(extraction, unit);
+  const warnings = warningsOf(extraction, cardSizeMm, unit);
   const pageCount = extraction.pages.length;
 
   const handleConfirm = () => {

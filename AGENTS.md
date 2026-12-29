@@ -51,6 +51,12 @@ declaring work done.
 - Styling goes through the Chakra system in `src/theme.ts`: tokens, semantic
   tokens and recipes. Editing `theme.ts` requires `npm run typegen` before types
   resolve.
+- **Lengths are stored in mm and shown in the project's unit** (inches by
+  default). Enter them with `LengthInput`, and write them in text with
+  `src/utils/length-units.ts`. Saved projects and print jobs hold mm.
+- **One print margin:** `PRINT_MARGIN_MM` (0.12 in on every edge,
+  `src/utils/print-margin.ts`) is what images are checked for, given, and
+  drawn with. Don't write its size anywhere else.
 - Wrap meaningful async work in `Sentry.startSpan`. See `.cursor/sentry.mdc`.
 - Chakra UI work has vendored skills in `.agents/skills/` (`chakra-ui-builder`
   for building, `chakra-ui-refactor` for reviewing and converting).

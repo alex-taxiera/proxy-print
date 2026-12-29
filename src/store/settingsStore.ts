@@ -12,6 +12,7 @@ import {
 } from "@/context/ImagesContext";
 import {
   DEFAULT_SETTINGS,
+  migrateNominalStandardSize,
   Settings,
   SettingsSchema,
 } from "@/context/SettingsContext";
@@ -20,6 +21,7 @@ import {
   DEFAULT_MPCFILL_SERVER_URL,
   migrateMpcFillServerV13,
 } from "@/utils/mpcfill-server";
+import { PRINT_MARGIN_MM } from "@/utils/print-margin";
 import { migrateLegacyUpscaleSetting } from "@/utils/upscale-methods";
 
 import { writeSettings } from "./write-settings";
@@ -106,7 +108,7 @@ export function computeCssVars(value: Settings): Record<string, string> {
     "--guides-display": value.guidesThickness !== "0" ? "block" : "none",
     "--guide-length": `${guideLengthMm}mm`,
     "--image-container-buffer": `${guideThickness}mm`,
-    "--image-zoom": "6.2mm",
+    "--image-zoom": `${PRINT_MARGIN_MM * 2}mm`,
     "--card-width": `${value.cardWidth}mm`,
     "--card-height": `${value.cardHeight}mm`,
     "--row-gap": `${value.rowGap}mm`,
@@ -358,14 +360,14 @@ function migrateToV11(persistedState: unknown, version: number): SettingsStore {
   return persistedState as SettingsStore;
 }
 
-/** v12: the `upscaleScryfallImages` boolean became the `upscaleMethod` enum. */
-export function migrateUpscaleSettingV12<
+/** Applies `migrateOne` to the active settings and every preset's. */
+function migrateEverySettings<
   T extends Pick<Partial<SettingsStore>, "settings" | "presets">,
->(state: T): T {
+>(state: T, migrateOne: (settings: unknown) => unknown): T {
   return {
     ...state,
     ...(state.settings && {
-      settings: migrateLegacyUpscaleSetting(state.settings) as Settings,
+      settings: migrateOne(state.settings) as Settings,
     }),
     ...(state.presets && {
       presets: Object.fromEntries(
@@ -373,13 +375,27 @@ export function migrateUpscaleSettingV12<
           name,
           {
             ...preset,
-            settings: migrateLegacyUpscaleSetting(preset.settings) as Settings,
+            settings: migrateOne(preset.settings) as Settings,
           },
         ]),
       ),
     }),
   };
 }
+
+/** v12: the `upscaleScryfallImages` boolean became the `upscaleMethod` enum. */
+export const migrateUpscaleSettingV12 = <
+  T extends Pick<Partial<SettingsStore>, "settings" | "presets">,
+>(
+  state: T,
+): T => migrateEverySettings(state, migrateLegacyUpscaleSetting);
+
+/** v14: a Standard card went from 63 x 88 mm to 2.48 x 3.46 in. */
+export const migrateStandardCardSizeV14 = <
+  T extends Pick<Partial<SettingsStore>, "settings" | "presets">,
+>(
+  state: T,
+): T => migrateEverySettings(state, migrateNominalStandardSize);
 
 // ---------------------------------------------------------------------------
 // Zustand store
@@ -561,7 +577,7 @@ export const useSettingsStore = create<SettingsStore>()(
     },
     {
       name: "proxy-print-settings",
-      version: 13,
+      version: 14,
       storage: createIdbStorage<PersistedSettings>(),
       migrate: (persistedState, version) => {
         let migrated = migrateToV11(persistedState, version);
@@ -573,6 +589,9 @@ export const useSettingsStore = create<SettingsStore>()(
         }
         if (version < 13) {
           migrated = migrateMpcFillServerV13(migrated);
+        }
+        if (version < 14) {
+          migrated = migrateStandardCardSizeV14(migrated);
         }
         return migrated;
       },

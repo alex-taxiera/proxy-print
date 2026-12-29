@@ -12,15 +12,14 @@ import {
   DialogCloseTrigger,
 } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
-import {
-  NumberInputRoot,
-  NumberInputField,
-} from "@/components/ui/number-input";
 import { toaster } from "@/components/ui/toaster";
+
+import { LengthInput } from "@/components/LengthInput";
 
 import { useSettingsStore } from "@/store/settingsStore";
 import { downloadBlob } from "@/utils/download-blob";
 import { generateCutlineDxf } from "@/utils/generateCutlineDxf";
+import { formatLength } from "@/utils/length-units";
 
 const DEFAULT_CORNER_RADIUS_MM = 2.5;
 
@@ -82,21 +81,20 @@ export const ExportCutlineDxfDialog = ({ open, onOpenChange }: Props) => {
         </DialogHeader>
         <DialogBody asChild>
           <VStack gap="4" alignItems="stretch" marginTop="2">
-            <Field label="Corner Radius (mm)">
-              <NumberInputRoot
+            <Field label="Corner Radius">
+              <LengthInput
+                unit={settings.unit}
                 min={0}
                 max={maxCornerRadius}
                 step={0.1}
                 value={cornerRadius}
                 onValueChange={(details) => setCornerRadius(details.value)}
-              >
-                <NumberInputField />
-              </NumberInputRoot>
+              />
             </Field>
 
             <Text fontSize="sm" color="fg.muted">
               Card stock corner radii commonly range from 0 (square) to about
-              3.5mm — adjust to match your cards.
+              {formatLength(3.5, settings.unit)} — adjust to match your cards.
             </Text>
 
             <Text fontSize="sm" color="fg.muted">
