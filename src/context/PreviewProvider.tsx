@@ -13,7 +13,6 @@ export const PreviewProvider = (
   const contentRef = useRef<HTMLDivElement>(null);
   const zoom = usePreviewZoom(contentRef);
   const [currentPage, setCurrentPage] = useState(1);
-  const [isReferenceCardLoaded, setIsReferenceCardLoaded] = useState(false);
 
   // Clamp to valid range without a synchronous setState-in-effect
   const clampedCurrentPage =
@@ -22,21 +21,14 @@ export const PreviewProvider = (
   const changePage = useCallback(
     (page: number) => {
       setCurrentPage(Math.max(1, Math.min(page, pages.length)));
-      setIsReferenceCardLoaded(false);
     },
     [pages.length],
   );
 
-  const onImageLoad = () => {
-    setIsReferenceCardLoaded(true);
-  };
-
   const contextValue = {
     currentPage: clampedCurrentPage,
-    isReferenceCardLoaded,
     contentRef,
     changePage,
-    onImageLoad,
     ...zoom,
   };
 

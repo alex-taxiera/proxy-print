@@ -22,6 +22,7 @@ import { getIsSortableCardData } from "@/hooks/useSortableCard";
 import { useSettingsStore, computeCssVars } from "@/store/settingsStore";
 
 import { Card } from "./Card";
+import { ChangePrintProvider } from "./Card/ChangePrintProvider";
 import { CardDragOverlay } from "./CardDragOverlay";
 import { PageDrop } from "./PageDrop";
 
@@ -86,7 +87,7 @@ export const Preview = () => {
     ImageSelectionContext,
   );
 
-  const { currentPage, contentRef, changePage, onImageLoad, zoom, stripRef } =
+  const { currentPage, contentRef, changePage, zoom, stripRef } =
     useContext(PreviewContext);
 
   const { pages, cardsPerPage, rowsPerPage } = usePreviewData();
@@ -322,7 +323,7 @@ export const Preview = () => {
                 "--columns-per-page": currentPageData.gridColumns.toString(),
                 "--grid-columns": currentPageData.gridColumns.toString(),
                 "--bleed-edge-width": "var(--bleed-edge, 0mm)",
-                "--image-zoom-width": "var(--image-zoom, 6.2mm)",
+                "--image-zoom-width": "var(--image-zoom)",
                 "--guide-display":
                   currentPageData.pageType === "back" &&
                   !settings.backPagesShowGuides
@@ -358,17 +359,18 @@ export const Preview = () => {
                 pointerEvents={isRendering ? "none" : undefined}
               >
                 <PageGrid transform={pageTransformStyle}>
-                  {currentCards.map((item, index) => (
-                    <Card
-                      key={item.image.uuid || `empty-${index}`}
-                      image={item.image}
-                      index={index}
-                      currentPage={currentPage}
-                      onImageLoad={index === 0 ? onImageLoad : undefined}
-                      slotId={item.slotId}
-                      face={item.face}
-                    />
-                  ))}
+                  <ChangePrintProvider>
+                    {currentCards.map((item, index) => (
+                      <Card
+                        key={item.image.uuid || `empty-${index}`}
+                        image={item.image}
+                        index={index}
+                        currentPage={currentPage}
+                        slotId={item.slotId}
+                        face={item.face}
+                      />
+                    ))}
+                  </ChangePrintProvider>
                 </PageGrid>
               </Box>
               {/* Hidden measurement reference — never transformed, used by useGeneratePdf for layout

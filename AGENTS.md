@@ -51,6 +51,12 @@ declaring work done.
 - Styling goes through the Chakra system in `src/theme.ts`: tokens, semantic
   tokens and recipes. Editing `theme.ts` requires `npm run typegen` before types
   resolve.
+- **Lengths are stored in mm and shown in the project's unit** (inches by
+  default). Enter them with `LengthInput`, and write them in text with
+  `src/utils/length-units.ts`. Saved projects and print jobs hold mm.
+- **One print margin:** `PRINT_MARGIN_MM` (0.12 in on every edge,
+  `src/utils/print-margin.ts`) is what images are checked for, given, and
+  drawn with. Don't write its size anywhere else.
 - Wrap meaningful async work in `Sentry.startSpan`. See `.cursor/sentry.mdc`.
 - Chakra UI work has vendored skills in `.agents/skills/` (`chakra-ui-builder`
   for building, `chakra-ui-refactor` for reviewing and converting).
@@ -70,8 +76,10 @@ not rename these**:
 - `proxy-print/bundle` — the transfer bundle format literal in
   `src/utils/transfer/schema.ts` and `build-bundle.ts`. This is the
   compatibility contract with already-exported `.zip` bundles.
-- The Cloudflare Worker name in `wrangler.jsonc`, the Sentry org and project
-  slugs in `vite.config.ts`, the `package.json` name, and the GitHub repo slug.
+- The Cloudflare Worker name in `wrangler.jsonc`, the `package.json` name, the
+  `proxy-print@` prefix of Sentry release names (`src/utils/sentry-release.ts`),
+  and the GitHub repo slug. The Sentry org and project slugs in
+  `vite.config.ts` are `proxyprint` and `javascript-react`.
 - `com.printmyproxy.desktop` — the desktop app's `identifier` in
   `src-tauri/tauri.conf.json`. It locates the app's data directory, so changing
   it orphans every desktop user's IndexedDB. The updater `pubkey` beside it is
@@ -107,7 +115,8 @@ importer reads the manifest, not the filename — so those did get renamed.
   `fetch`. Card images load through the `scryfall-img` URI scheme (fixed to
   `cards.scryfall.io`), which `getScryfallUris` returns in place of the
   Cloudflare mirrors. The scheme is in the CSP's `img-src` and `connect-src`.
-- **MPCFill swap is desktop only** because the MPC Autofill search API has no
+- **MPCFill art is desktop only** (the MPCFill tab of `ChangePrintDialog`)
+  because the MPC Autofill search API has no
   CORS headers. Image downloads still go through the existing CDN path in
   `src/queries/images.ts`. mpcfill.com runs an older build than the upstream
   repo: `/3/editorSearch/` 404s there and the client falls back to `/2/`.
@@ -189,6 +198,12 @@ importer reads the manifest, not the filename — so those did get renamed.
   into that draft, and publishing the draft ships the desktop update. The
   `release` skill (`.claude/skills/release/`) walks through all of it, from
   notes to publishing. Don't bump the version in `package.json` by hand.
+- **Sentry releases are named by version.** A tag build is
+  `proxy-print@<version>`; every other build is a pre-release of the next
+  patch, `proxy-print@<next>-dev+<sha>` (`src/utils/sentry-release.ts`). Only
+  tag builds create the release with its commits, so a `Fixes <issue>` commit
+  resolves that issue in the version that ships it, and events from older
+  versions (tabs left open across a deploy) don't reopen it.
 - Every push to `trunk` also rebuilds the `desktop-beta` pre-release
   (`desktop-release.yml`), which the dev site's Install App dialog offers.
   The tag is shared with `BETA_TAG` in `src/desktop-release/github.ts`.

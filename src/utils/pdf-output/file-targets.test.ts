@@ -88,6 +88,21 @@ describe("openFileTarget in a file the user picked", () => {
       "An operation that depends on state cached in an interface object was made but the state had changed since it was read from disk.",
       /open in another program/,
     ],
+    [
+      "NoModificationAllowedError",
+      "An attempt was made to write to a file or directory which could not be modified due to the state of the underlying filesystem.",
+      /save it somewhere else/i,
+    ],
+    [
+      "AbortError",
+      "Aborted due to security policy.",
+      /browser stopped saving the PDF/,
+    ],
+    [
+      "AbortError",
+      "Failed to write data to data pipe.",
+      /browser stopped saving the PDF/,
+    ],
   ])(
     "explains a %s as something the user can fix",
     async (name, browserMessage, message) => {

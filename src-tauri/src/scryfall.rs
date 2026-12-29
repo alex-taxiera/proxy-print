@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use tauri::http::{header, Request, Response, StatusCode};
+use tauri::http::{header, Method, Request, Response, StatusCode};
 use tauri::{Manager, Runtime, UriSchemeContext, UriSchemeResponder};
 use url::Url;
 
@@ -186,12 +186,37 @@ async fn fetch_image(client: &ScryfallClient, request_path: &str) -> Response<Ve
     }
 }
 
+/// The answer to a CORS preflight. A `fetch()` that sends any header beyond
+/// the simple ones (Sentry's `sentry-trace` and `baggage`, say) asks first,
+/// and must not be sent to Scryfall as an image request.
+fn preflight_response() -> Response<Vec<u8>> {
+    Response::builder()
+        .status(StatusCode::NO_CONTENT)
+        .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
+        .header(header::ACCESS_CONTROL_ALLOW_METHODS, "GET")
+        .header(header::ACCESS_CONTROL_ALLOW_HEADERS, "*")
+        .header(header::ACCESS_CONTROL_MAX_AGE, "86400")
+        .body(Vec::new())
+        .expect("a response built from a status and static headers")
+}
+
 /// Serves one `scryfall-img` request from Scryfall's image host.
 pub fn handle_image_request<R: Runtime>(
     context: UriSchemeContext<'_, R>,
     request: Request<Vec<u8>>,
     responder: UriSchemeResponder,
 ) {
+    match *request.method() {
+        Method::GET => {}
+        Method::OPTIONS => return responder.respond(preflight_response()),
+        _ => {
+            return responder.respond(image_error(
+                StatusCode::METHOD_NOT_ALLOWED,
+                "Images can only be fetched with GET.",
+            ))
+        }
+    }
+
     let app = context.app_handle().clone();
     let path = request.uri().path().to_owned();
     tauri::async_runtime::spawn(async move {
@@ -232,6 +257,16 @@ mod tests {
         let method: ScryfallMethod = serde_json::from_str("\"POST\"").unwrap();
         assert_eq!(method, ScryfallMethod::Post);
         assert!(serde_json::from_str::<ScryfallMethod>("\"DELETE\"").is_err());
+    }
+
+    #[test]
+    fn preflight_allows_any_header() {
+        let response = preflight_response();
+        assert_eq!(response.status(), StatusCode::NO_CONTENT);
+        let headers = response.headers();
+        assert_eq!(headers[header::ACCESS_CONTROL_ALLOW_ORIGIN], "*");
+        assert_eq!(headers[header::ACCESS_CONTROL_ALLOW_METHODS], "GET");
+        assert_eq!(headers[header::ACCESS_CONTROL_ALLOW_HEADERS], "*");
     }
 
     /// What `encodeURIComponent` makes of an image URL.

@@ -8,13 +8,11 @@ import {
   LuContrast,
   LuDownload,
   LuEllipsis,
-  LuExpand,
   LuFlipHorizontal2,
   LuImage,
   LuImageDown,
   LuMove,
   LuPlus,
-  LuShrink,
   LuSunDim,
   LuTrash,
   LuUndo,
@@ -39,6 +37,7 @@ import { Tooltip } from "@/components/ui/tooltip";
 
 import { AddMoreDialog } from "@/components/Preview/Card/AddMoreDialog";
 import { DownloadDialog } from "@/components/Preview/Card/DownloadDialog";
+import { MarginMenuItem } from "@/components/Preview/Card/MarginMenuItem";
 import { UpscaleMenuItems } from "@/components/Preview/Card/UpscaleMenuItems";
 import { useCardActions } from "@/components/Preview/Card/useCardActions";
 import { useDownloadPrompt } from "@/components/Preview/Card/useDownloadPrompt";
@@ -49,6 +48,7 @@ import { PreviewContext } from "@/context/PreviewContext";
 import { usePreviewData } from "@/hooks/usePreviewData";
 import { useDownloadProgressStore } from "@/store/downloadProgressStore";
 import { readPickedFile } from "@/utils/read-picked-file";
+import { reportPickedFileError } from "@/utils/report-picked-file-error";
 
 export const SelectionActionBar = () => {
   const { images, isRendering, isLoadingProject } = useContext(ImagesContext);
@@ -74,15 +74,13 @@ export const SelectionActionBar = () => {
     removeBacks,
     flip,
     addMore,
-    canAddBleed,
-    canRemoveBleed,
+    margin,
     canRemoveUpscale,
     canUpscale,
     canDarkenEdges,
     canRemoveEdgeDarkening,
     canRevertToOriginal,
-    addBleed,
-    removeBleed,
+    setMargin,
     darkenEdges,
     removeEdgeDarkening,
     upscale,
@@ -104,8 +102,13 @@ export const SelectionActionBar = () => {
   const onBackFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    setBack(await readPickedFile(file));
-    e.target.value = "";
+    try {
+      setBack(await readPickedFile(file));
+    } catch (error) {
+      reportPickedFileError(error, file.name);
+    } finally {
+      e.target.value = "";
+    }
   };
 
   const { isDialogOpen, setIsDialogOpen, requestDownload } = useDownloadPrompt(
@@ -277,25 +280,12 @@ export const SelectionActionBar = () => {
                   <MenuItemText>Remove Upscale</MenuItemText>
                 </MenuItem>
               ) : null}
-              {canAddBleed ? (
-                <MenuItem
-                  value="add-bleed"
-                  onSelect={() => addBleed()}
-                  disabled={isLoadingProject}
-                >
-                  <LuExpand />
-                  <MenuItemText>Add bleed</MenuItemText>
-                </MenuItem>
-              ) : null}
-              {canRemoveBleed ? (
-                <MenuItem
-                  value="remove-bleed"
-                  onSelect={() => removeBleed()}
-                  disabled={isLoadingProject}
-                >
-                  <LuShrink />
-                  <MenuItemText>Remove bleed</MenuItemText>
-                </MenuItem>
+              {margin ? (
+                <MarginMenuItem
+                  {...margin}
+                  onChange={setMargin}
+                  disabled={isLoadingProject || margin.disabled}
+                />
               ) : null}
               {canDarkenEdges ? (
                 <MenuItem

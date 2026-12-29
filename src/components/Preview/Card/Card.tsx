@@ -99,7 +99,6 @@ export type CardProps = {
   image: PossiblyEmptyImage;
   index: number;
   currentPage: number;
-  onImageLoad?: () => void;
   /** Slot this card belongs to (null for filler/padding) */
   slotId?: string | null;
   /** Whether this card is displaying a front or back face */
@@ -110,7 +109,6 @@ export const Card = ({
   image,
   index,
   currentPage,
-  onImageLoad,
   slotId = null,
   face = "front",
 }: CardProps) => {
@@ -338,7 +336,9 @@ export const Card = ({
                 src={imageSrc}
                 alt={name}
                 width="calc(var(--card-width, 63mm) + var(--image-zoom-width))"
+                height="calc(var(--card-height, 88mm) + var(--image-zoom-width))"
                 maxWidth="unset"
+                flexShrink={0}
                 objectFit="cover"
                 position="relative"
                 draggable={false}
@@ -346,7 +346,6 @@ export const Card = ({
                 onClick={handleClick}
                 onLoad={() => {
                   setIsLoading(false);
-                  onImageLoad?.();
                 }}
               />
             </CardContextMenu>

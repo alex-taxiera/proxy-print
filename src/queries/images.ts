@@ -66,6 +66,12 @@ export const getScryfallImageQueryKey = (uri: string) =>
 export const getLocalImageQueryKey = (hash: string) =>
   [...localImagesQueryKey(), hash] as const;
 
+/**
+ * Whether an image includes its print margin: what the app finds, or what the
+ * user says when it finds wrong.
+ */
+export type MarginChoice = "auto" | "yes" | "no";
+
 type BaseImageQueryData = {
   data: Blob;
   mimeType: string;
@@ -82,6 +88,8 @@ export type ScryfallImageQueryData = BaseImageQueryData & {
   hasBleed: boolean;
   /** Absent on data cached before edge darkening became its own action. */
   hasDarkenedEdges?: boolean;
+  /** Absent on data cached before it could be chosen, which was auto. */
+  margin?: MarginChoice;
   isProcessing?: boolean;
 };
 
@@ -94,6 +102,8 @@ export type LocalImageQueryData = BaseImageQueryData & {
   hasBleed: boolean;
   /** Absent on data cached before edge darkening became its own action. */
   hasDarkenedEdges?: boolean;
+  /** Absent on data cached before it could be chosen, which was auto. */
+  margin?: MarginChoice;
   isProcessing?: boolean;
 };
 
@@ -134,37 +144,52 @@ const fetchScryfallImage = async (uris: string[], signal?: AbortSignal) => {
 };
 
 const buildScryfallImageQueryFn =
-  (uri: string, settings: Settings): QueryFunction<ScryfallImageQueryData> =>
+  (
+    uri: string,
+    settings: Settings,
+    margin?: MarginChoice,
+  ): QueryFunction<ScryfallImageQueryData> =>
   async ({ signal }) => {
     const response = await fetchScryfallImage(getScryfallUris(uri), signal);
 
     const blob = await response.blob();
     const mimeType = response.headers.get("content-type") || "image/png";
 
-    const data = await addBleedEdge(
-      blob,
-      mimeType,
-      Number(settings.cardWidth),
-      Number(settings.cardHeight),
-    );
+    const hasBleed = margin !== "yes";
+    const data = hasBleed
+      ? await addBleedEdge(
+          blob,
+          mimeType,
+          Number(settings.cardWidth),
+          Number(settings.cardHeight),
+        )
+      : blob;
 
     return {
       original: blob,
       data,
       mimeType,
       isUpscaled: false,
-      hasBleed: true,
+      hasBleed,
+      margin,
     };
   };
 
 const buildLocalImageQueryFn =
-  (file: File, settings: Settings): QueryFunction<LocalImageQueryData> =>
+  (
+    file: File,
+    settings: Settings,
+    margin: MarginChoice = "auto",
+  ): QueryFunction<LocalImageQueryData> =>
   async () => {
-    const needsBleedEdge = await needsBleedFromFile(
-      file,
-      Number(settings.cardWidth),
-      Number(settings.cardHeight),
-    );
+    const needsBleedEdge =
+      margin === "auto"
+        ? await needsBleedFromFile(
+            file,
+            Number(settings.cardWidth),
+            Number(settings.cardHeight),
+          )
+        : margin === "no";
     const data = needsBleedEdge
       ? await addBleedEdge(
           file,
@@ -179,6 +204,7 @@ const buildLocalImageQueryFn =
       mimeType: file.type,
       isUpscaled: false,
       hasBleed: needsBleedEdge,
+      margin,
     };
   };
 
@@ -217,7 +243,7 @@ export const getQueryDataForImage = (
   if (getIsLocalImage(image)) {
     return {
       queryKey: getLocalImageQueryKey(image.hash),
-      queryFn: buildLocalImageQueryFn(image.file, settings),
+      queryFn: buildLocalImageQueryFn(image.file, settings, image.margin),
       ...baseQueryOptions,
     };
   }
@@ -233,7 +259,7 @@ export const getQueryDataForImage = (
   if (getIsScryfallImage(image)) {
     return {
       queryKey: getScryfallImageQueryKey(image.uri),
-      queryFn: buildScryfallImageQueryFn(image.uri, settings),
+      queryFn: buildScryfallImageQueryFn(image.uri, settings, image.margin),
       ...baseQueryOptions,
     };
   }
@@ -241,30 +267,22 @@ export const getQueryDataForImage = (
   throw new Error("Invalid image type");
 };
 
-export const getIsDownloadableImageCacheEvent = (
-  event: QueryCacheNotifyEvent,
-) => {
-  const isImageQuery =
-    event.query &&
-    // Check if the query key starts with the imagesQueryKey
-    Array.isArray(event.query.queryKey) &&
-    event.query.queryKey.length > 0 &&
-    event.query.queryKey.join(",").startsWith(`${imagesQueryKey().join(",")},`);
-
-  // Exclude local image queries from progress tracking
-  const isLocalImageQuery =
-    event.query &&
-    Array.isArray(event.query.queryKey) &&
-    event.query.queryKey.length > 0 &&
-    event.query.queryKey
-      .join(",")
-      .startsWith(`${localImagesQueryKey().join(",")},`);
-
+/** Whether a cache event is about an image, so what is shown may be stale. */
+export const getIsImageCacheEvent = (event: QueryCacheNotifyEvent) => {
+  const [scope] = event.query.queryKey as readonly unknown[];
   return (
-    isImageQuery &&
-    !isLocalImageQuery &&
+    scope === imagesQueryKey()[0] &&
     (event.type === "updated" ||
       event.type === "added" ||
       event.type === "removed")
   );
+};
+
+/**
+ * Changes when an image has been changed since it was saved: drawn again, or
+ * its margin chosen, which doesn't always change how it's drawn.
+ */
+export const getImageSignature = (image: ImageQueryData): string => {
+  const margin = "original" in image ? (image.margin ?? "auto") : "auto";
+  return `${image.data.size}:${margin}`;
 };

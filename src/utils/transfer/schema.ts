@@ -36,6 +36,9 @@ export type DistributiveOmit<T, K extends keyof never> = T extends unknown
   ? Omit<T, K>
   : never;
 
+/** Whether a card back has its print margin. Absent in older bundles. */
+const MarginChoiceSchema = zod.enum(["auto", "yes", "no"]);
+
 export const BundleCardBackSchema = zod.union([
   zod.object({
     kind: zod.literal("google"),
@@ -47,6 +50,7 @@ export const BundleCardBackSchema = zod.union([
     kind: zod.literal("scryfall"),
     uri: zod.string(),
     name: zod.string(),
+    margin: MarginChoiceSchema.optional(),
   }),
   zod.object({
     kind: zod.literal("local"),
@@ -54,6 +58,7 @@ export const BundleCardBackSchema = zod.union([
     fileName: zod.string(),
     mimeType: zod.string(),
     path: zod.string().optional(),
+    margin: MarginChoiceSchema.optional(),
   }),
 ]);
 

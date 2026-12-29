@@ -8,7 +8,7 @@ import type { PdfManifest } from "@/utils/pdf-manifest/schema";
 import type { PpmProjectInfo } from "./ppm-project";
 
 export type ExtractedCardKind =
-  /** Cropped to card + 3mm; any missing bleed was generated. */
+  /** Cropped to card + print margin; any missing bleed was generated. */
   | "normalized"
   /** No usable bleed: the bare card, left for `addBleedEdge` to extend. */
   | "bare"

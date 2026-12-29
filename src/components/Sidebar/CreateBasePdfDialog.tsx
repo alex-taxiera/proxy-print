@@ -21,10 +21,6 @@ import {
 } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
 import {
-  NumberInputRoot,
-  NumberInputField,
-} from "@/components/ui/number-input";
-import {
   SelectRoot,
   SelectTrigger,
   SelectValueText,
@@ -37,12 +33,15 @@ import {
 } from "@/components/ui/select";
 import { toaster } from "@/components/ui/toaster";
 
+import { LengthInput } from "@/components/LengthInput";
+
 import { CUTTER_TYPE_OPTIONS, CutterType } from "@/context/CutterContext";
 import { Unit } from "@/context/SettingsContext";
 import { useSettingsFormState } from "@/hooks/useSettingsFormState";
 import { useSettingsStore } from "@/store/settingsStore";
 import { applyBasePdfPageSize } from "@/utils/basePdf";
 import { generateSilhouetteBasePdf } from "@/utils/generateBasePdf";
+import { formatLengthInBoth } from "@/utils/length-units";
 import {
   SILHOUETTE_BORDERLESS_INSET_MM,
   SILHOUETTE_DEFAULT_LENGTH_MM,
@@ -184,26 +183,24 @@ export const CreateBasePdfDialog = ({ open, onOpenChange }: Props) => {
 
             {cutterType === "silhouette" && (
               <>
-                <Field label="Mark Length (mm)">
-                  <NumberInputRoot
+                <Field label="Mark Length">
+                  <LengthInput
+                    unit={pageSize.unit}
                     min={SILHOUETTE_MIN_LENGTH_MM}
                     max={SILHOUETTE_MAX_LENGTH_MM}
                     value={length}
                     onValueChange={(details) => setLength(details.value)}
-                  >
-                    <NumberInputField />
-                  </NumberInputRoot>
+                  />
                 </Field>
-                <Field label="Mark Thickness (mm)">
-                  <NumberInputRoot
+                <Field label="Mark Thickness">
+                  <LengthInput
+                    unit={pageSize.unit}
                     min={SILHOUETTE_MIN_THICKNESS_MM}
                     max={SILHOUETTE_MAX_THICKNESS_MM}
                     step={0.1}
                     value={thickness}
                     onValueChange={(details) => setThickness(details.value)}
-                  >
-                    <NumberInputField />
-                  </NumberInputRoot>
+                  />
                 </Field>
               </>
             )}
@@ -229,32 +226,35 @@ export const CreateBasePdfDialog = ({ open, onOpenChange }: Props) => {
               >
                 <VStack align="stretch" gap="2">
                   <Text fontSize="sm">
-                    Marks are drawn {SILHOUETTE_BORDERLESS_INSET_MM}mm from the
-                    page edge instead of the usual {SILHOUETTE_INSET_MM}
-                    mm. To use this template you must:
+                    Marks are drawn{" "}
+                    {formatLengthInBoth(SILHOUETTE_BORDERLESS_INSET_MM)} from
+                    the page edge instead of the usual{" "}
+                    {formatLengthInBoth(SILHOUETTE_INSET_MM)}. To use this
+                    template you must:
                   </Text>
                   <Text fontSize="sm">
                     1. Tell your cutter software the paper is{" "}
-                    {BORDERLESS_PAPER_OFFSET_MM * 2}mm wider and{" "}
-                    {BORDERLESS_PAPER_OFFSET_MM * 2}mm taller than it actually
-                    is.
+                    {formatLengthInBoth(BORDERLESS_PAPER_OFFSET_MM * 2)} wider
+                    and {formatLengthInBoth(BORDERLESS_PAPER_OFFSET_MM * 2)}{" "}
+                    taller than it actually is.
                   </Text>
                   <Text fontSize="sm">
                     2. Offset the paper on the cutting mat by{" "}
-                    {BORDERLESS_PAPER_OFFSET_MM}mm from the mat&apos;s corner in
-                    both directions. Covering the mat&apos;s &quot;blank&quot;
-                    grid areas along the edges with extra paper or tape helps
-                    the cutter&apos;s registration sensor see a continuous
-                    surface, as if the paper extended past where it actually
-                    ends.
+                    {formatLengthInBoth(BORDERLESS_PAPER_OFFSET_MM)} from the
+                    mat&apos;s corner in both directions. Covering the
+                    mat&apos;s &quot;blank&quot; grid areas along the edges with
+                    extra paper or tape helps the cutter&apos;s registration
+                    sensor see a continuous surface, as if the paper extended
+                    past where it actually ends.
                   </Text>
                 </VStack>
               </Alert>
             ) : (
               <Text fontSize="sm" color="fg.muted">
-                Marks are drawn {SILHOUETTE_INSET_MM}mm from the page edge — set
-                your cutter&apos;s inset to {SILHOUETTE_INSET_MM}mm (the
-                minimum) to match.
+                Marks are drawn {formatLengthInBoth(SILHOUETTE_INSET_MM)} from
+                the page edge — set your cutter&apos;s inset to{" "}
+                {formatLengthInBoth(SILHOUETTE_INSET_MM)} (the minimum) to
+                match.
               </Text>
             )}
           </VStack>

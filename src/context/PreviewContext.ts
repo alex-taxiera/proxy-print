@@ -6,12 +6,9 @@ export const ZOOM_LEVELS = [0.25, 0.5, 0.75, 1, 1.5, 2];
 export type PreviewContextValue = {
   /** 1-based, already clamped to the number of available pages */
   currentPage: number;
-  /** Whether the first card of the current page has finished loading */
-  isReferenceCardLoaded: boolean;
   /** Hidden, never-transformed page used by useGeneratePdf for measurements */
   contentRef: RefObject<HTMLDivElement | null>;
   changePage: (page: number) => void;
-  onImageLoad: () => void;
   /** Scale applied to the preview. 1 renders the page at actual print size. */
   zoom: number;
   /** While true, `zoom` is recomputed so the whole page stays visible */
@@ -26,10 +23,8 @@ export type PreviewContextValue = {
 
 export const PreviewContext = createContext<PreviewContextValue>({
   currentPage: 1,
-  isReferenceCardLoaded: false,
   contentRef: createRef<HTMLDivElement>(),
   changePage: () => {},
-  onImageLoad: () => {},
   zoom: 1,
   isZoomFitted: true,
   setZoom: () => {},

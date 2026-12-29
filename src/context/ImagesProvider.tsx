@@ -9,9 +9,11 @@ import {
   guardWindowClose,
   IS_DESKTOP,
 } from "@/desktop/window";
+import { isEditableImage, setImageMargin } from "@/queries/image-margin";
 import {
   ImageQueryData,
-  getIsDownloadableImageCacheEvent,
+  getImageSignature,
+  getIsImageCacheEvent,
   getQueryDataForImage,
   getQueryKeyForImageData,
 } from "@/queries/images";
@@ -81,7 +83,7 @@ export const ImagesProvider = (
   const [imagesWithError, setImagesWithError] = useState<FailedImage[]>([]);
   const [isRendering, setIsRendering] = useState(false);
   const [cacheVersion, setCacheVersion] = useState(0);
-  const [savedCacheSizes, setSavedCacheSizes] = useState<Map<string, number>>(
+  const [savedSignatures, setSavedSignatures] = useState<Map<string, string>>(
     new Map(),
   );
   const [isLoadingProject, setIsLoadingProject] = useState(false);
@@ -206,6 +208,25 @@ export const ImagesProvider = (
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [defaultCardBack]);
 
+  // Loading a preset can bring a different margin for a card back whose image
+  // is already in the cache, which only reads it when it first loads.
+  useEffect(() => {
+    if (!defaultCardBack || "id" in defaultCardBack) return;
+    const { margin } = defaultCardBack;
+    const queryKey = getQueryKeyForImageData(defaultCardBack);
+    const cached = queryClient.getQueryData<ImageQueryData>(queryKey);
+    if (
+      margin === undefined ||
+      !isEditableImage(cached) ||
+      (cached.margin ?? "auto") === margin
+    ) {
+      return;
+    }
+    setImageMargin(queryClient, queryKey, margin).catch((error: unknown) => {
+      console.error("Couldn't change the card back's margin", error);
+    });
+  }, [defaultCardBack, queryClient]);
+
   const onAddSlots = (
     data: SlotInputData[],
     index?: number,
@@ -324,82 +345,91 @@ export const ImagesProvider = (
     });
   };
 
+  /** Drops queued downloads for an image that another one replaced. */
+  const cancelReplacedDownloads = (uuid: string) => {
+    googleDownloadManager.remove(uuid);
+    scryfallDownloadManager.remove(uuid);
+    localDownloadManager.remove(uuid);
+  };
+
   const onReplaceScryfallPrinting = async (
-    slotId: string,
+    slotIds: string[],
     data: { front: ScryfallImageData; back: ScryfallImageData | null },
   ) => {
-    const currentSlot = slots.get(slotId);
-    if (!currentSlot?.front || !("uri" in currentSlot.front)) {
-      throw new Error("Only Scryfall card printings can be replaced.");
+    if (!slotIds.some((slotId) => slots.has(slotId))) {
+      throw new Error("That card is no longer in the project.");
     }
 
-    const front: Image = { ...data.front, uuid: currentSlot.front.uuid };
-    const back =
-      data.back === null
-        ? currentSlot.back
-        : ({ ...data.back, uuid: `${slotId}:back` } satisfies Image);
-
-    const downloads = [
-      scryfallDownloadManager.add({
-        uuid: front.uuid,
-        queryData: getQueryDataForImage(front, settings),
+    // Images are cached by URL, so one download serves every slot.
+    const faces = data.back ? [data.front, data.back] : [data.front];
+    await Promise.all(
+      faces.map((face) => {
+        const uuid = nanoid();
+        return scryfallDownloadManager.add({
+          uuid,
+          queryData: getQueryDataForImage({ ...face, uuid }, settings),
+        });
       }),
-    ];
-    if (data.back) {
-      downloads.push(
-        scryfallDownloadManager.add({
-          uuid: back!.uuid,
-          queryData: getQueryDataForImage(back!, settings),
-        }),
-      );
-    }
+    );
 
-    await Promise.all(downloads);
+    for (const slotId of slotIds) {
+      cancelReplacedDownloads(slotId);
+      if (data.back) cancelReplacedDownloads(`${slotId}:back`);
+    }
 
     setSlots((old) => {
-      const slot = old.get(slotId);
-      if (!slot) {
-        return old;
-      }
-
       const next = new Map(old);
-      next.set(slotId, { ...slot, front, back });
+      for (const slotId of slotIds) {
+        const slot = next.get(slotId);
+        if (!slot) continue;
+        // Keeping the uuid keeps the card's place, selection and menu state.
+        next.set(slotId, {
+          ...slot,
+          front: { ...data.front, uuid: slotId },
+          back: data.back
+            ? { ...data.back, uuid: `${slotId}:back` }
+            : slot.back,
+        });
+      }
       return next;
     });
   };
 
   const onReplaceWithMpcFillImage = async (
-    slotId: string,
+    slotIds: string[],
     face: "front" | "back",
     data: GoogleImageData,
   ) => {
-    const currentSlot = slots.get(slotId);
-    if (!currentSlot) {
+    if (!slotIds.some((slotId) => slots.has(slotId))) {
       throw new Error("That card is no longer in the project.");
     }
 
-    // Keeping the uuid keeps the card's place, selection and menu state.
-    const current = face === "front" ? currentSlot.front : currentSlot.back;
-    const uuid =
-      current?.uuid ?? (face === "front" ? slotId : `${slotId}:back`);
-    const image: Image = { ...data, uuid };
-
+    // Images are cached by id, so one download serves every slot.
+    const downloadUuid = nanoid();
     await googleDownloadManager.add({
-      uuid,
-      queryData: getQueryDataForImage(image, settings),
+      uuid: downloadUuid,
+      queryData: getQueryDataForImage(
+        { ...data, uuid: downloadUuid },
+        settings,
+      ),
     });
-    // Whatever was queued for the image this replaces is no longer wanted.
-    scryfallDownloadManager.remove(uuid);
-    localDownloadManager.remove(uuid);
+
+    const getFaceUuid = (slotId: string) =>
+      face === "front" ? slotId : `${slotId}:back`;
+    for (const slotId of slotIds) {
+      cancelReplacedDownloads(getFaceUuid(slotId));
+    }
 
     setSlots((old) => {
-      const slot = old.get(slotId);
-      if (!slot) {
-        return old;
-      }
-
       const next = new Map(old);
-      next.set(slotId, { ...slot, [face]: image });
+      for (const slotId of slotIds) {
+        const slot = next.get(slotId);
+        if (!slot) continue;
+        next.set(slotId, {
+          ...slot,
+          [face]: { ...data, uuid: getFaceUuid(slotId) },
+        });
+      }
       return next;
     });
   };
@@ -536,7 +566,7 @@ export const ImagesProvider = (
 
   useEffect(() => {
     return queryClient.getQueryCache().subscribe((event) => {
-      if (getIsDownloadableImageCacheEvent(event)) {
+      if (getIsImageCacheEvent(event)) {
         setCacheVersion((v) => v + 1);
       }
     });
@@ -566,12 +596,12 @@ export const ImagesProvider = (
       for (const img of [slot.front, slot.back]) {
         if (!img) continue;
         const qk = JSON.stringify(getQueryKeyForImageData(img));
-        const savedSize = savedCacheSizes.get(qk);
-        if (savedSize === undefined) continue;
-        const currentSize = queryClient.getQueryData<ImageQueryData>(
+        const signature = savedSignatures.get(qk);
+        if (signature === undefined) continue;
+        const cached = queryClient.getQueryData<ImageQueryData>(
           getQueryKeyForImageData(img),
-        )?.data.size;
-        if (currentSize !== savedSize) return true;
+        );
+        if (!cached || getImageSignature(cached) !== signature) return true;
       }
       return false;
     });
@@ -584,7 +614,7 @@ export const ImagesProvider = (
     activeProjectName,
     storeProjects,
     cacheVersion,
-    savedCacheSizes,
+    savedSignatures,
     queryClient,
   ]);
 
@@ -625,7 +655,7 @@ export const ImagesProvider = (
       front: slot.front,
       back: slot.back,
     }));
-    const sizes = new Map<string, number>();
+    const signatures = new Map<string, string>();
     try {
       for (const slot of currentSlots) {
         for (const image of [slot.front, slot.back]) {
@@ -634,7 +664,7 @@ export const ImagesProvider = (
           const cached = queryClient.getQueryData<ImageQueryData>(queryKey);
           if (cached) {
             await persistImageQueryData(queryKey, cached);
-            sizes.set(JSON.stringify(queryKey), cached.data.size);
+            signatures.set(JSON.stringify(queryKey), getImageSignature(cached));
           }
         }
       }
@@ -650,7 +680,7 @@ export const ImagesProvider = (
       });
       return;
     }
-    setSavedCacheSizes(sizes);
+    setSavedSignatures(signatures);
     storeSaveProject(name, projectSlots);
   };
 
@@ -669,13 +699,16 @@ export const ImagesProvider = (
           return cached ? { queryKey, cached } : null;
         }),
       );
-      const sizes = new Map<string, number>();
+      const signatures = new Map<string, string>();
       for (const result of results) {
         if (!result) continue;
         queryClient.setQueryData(result.queryKey, result.cached);
-        sizes.set(JSON.stringify(result.queryKey), result.cached.data.size);
+        signatures.set(
+          JSON.stringify(result.queryKey),
+          getImageSignature(result.cached),
+        );
       }
-      setSavedCacheSizes(sizes);
+      setSavedSignatures(signatures);
       onClear();
       onAddSlots(project.slots);
       storeSetActiveProjectName(name);

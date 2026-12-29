@@ -47,7 +47,11 @@ Sentry.init({
 
   tracesSampleRate: SENTRY_ENV === "production" ? 0.1 : 1,
   tracePropagationTargets: [
-    "localhost",
+    // The dev server only. A bare "localhost" matches anywhere in a URL, which
+    // takes in the desktop app's own schemes (ipc.localhost,
+    // scryfall-img.localhost), and the trace headers then fail their CORS
+    // preflight.
+    /^https?:\/\/localhost[:/]/,
     /^https:\/\/printmyproxy\.com/,
     /^https:\/\/dev\.printmyproxy\.com/,
     /^https:\/\/proxyprint\.taxiera\.net/,

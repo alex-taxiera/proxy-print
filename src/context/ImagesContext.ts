@@ -1,5 +1,7 @@
 import { createContext } from "react";
 
+import type { MarginChoice } from "@/queries/images";
+
 export type GoogleImageData = {
   id: string;
   name: string;
@@ -10,11 +12,17 @@ export type GoogleImageData = {
 export type LocalImageData = {
   file: File;
   hash: string;
+  /** Whether it has its margin, where known before it is loaded: chosen for
+   * the default card back, or measured in the PDF it came from. */
+  margin?: MarginChoice;
 };
 
 export type ScryfallImageData = {
   uri: string;
   name: string;
+  /** Whether it has its margin, where known before it is loaded: chosen for
+   * the default card back, or measured in the PDF it came from. */
+  margin?: MarginChoice;
 };
 
 export type EmptyImageData = {
@@ -145,16 +153,22 @@ export type ImagesContextValue = {
     slotIds: string[],
     data: LocalImageData | GoogleImageData | ScryfallImageData,
   ) => void;
+  /**
+   * Puts a Scryfall printing in every given slot, whatever was there before.
+   * A printing without a back leaves the slots' backs alone. Rejects, leaving
+   * the slots untouched, if an image can't be downloaded.
+   */
   onReplaceScryfallPrinting: (
-    slotId: string,
+    slotIds: string[],
     data: { front: ScryfallImageData; back: ScryfallImageData | null },
   ) => Promise<void>;
   /**
-   * Swaps one face of a slot for an MPCFill image, whatever was there before.
-   * Rejects, leaving the slot untouched, if the image can't be downloaded.
+   * Swaps one face of every given slot for an MPCFill image, whatever was
+   * there before. Rejects, leaving the slots untouched, if the image can't be
+   * downloaded.
    */
   onReplaceWithMpcFillImage: (
-    slotId: string,
+    slotIds: string[],
     face: "front" | "back",
     data: GoogleImageData,
   ) => Promise<void>;

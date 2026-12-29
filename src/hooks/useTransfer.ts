@@ -88,6 +88,7 @@ export function useTransfer() {
             fileName: preset.defaultCardBack.file.name,
             mimeType: preset.defaultCardBack.file.type,
             blob: preset.defaultCardBack.file,
+            margin: preset.defaultCardBack.margin,
           };
         } else if ("id" in preset.defaultCardBack) {
           defaultCardBack = {
@@ -101,6 +102,7 @@ export function useTransfer() {
             kind: "scryfall",
             uri: preset.defaultCardBack.uri,
             name: preset.defaultCardBack.name,
+            margin: preset.defaultCardBack.margin,
           };
         }
       }
@@ -239,6 +241,7 @@ export function useTransfer() {
           if (preset.defaultCardBackBlob) {
             defaultCardBack = {
               hash: preset.defaultCardBack.hash,
+              margin: preset.defaultCardBack.margin,
               file: new File(
                 [preset.defaultCardBackBlob],
                 preset.defaultCardBack.fileName,
@@ -256,6 +259,7 @@ export function useTransfer() {
           defaultCardBack = {
             uri: preset.defaultCardBack.uri,
             name: preset.defaultCardBack.name,
+            margin: preset.defaultCardBack.margin,
           };
         }
       }

@@ -24,6 +24,21 @@ const isQuotaError = (error: unknown) =>
 const isAbortWithoutReason = (error: unknown) =>
   error == null || (error instanceof Error && error.name === "AbortError");
 
+/**
+ * Safari deleted the site's database under the open connection: the user
+ * cleared website data, or Safari evicted it. WebKit fails the write with
+ * an UnknownError, "Database deleted by request of the user", and closes
+ * the connection. The page still holds the settings in memory, so the next
+ * connection, which recreates the database, can save them again.
+ */
+const isDatabaseDeleted = (error: unknown) =>
+  error instanceof Error &&
+  error.name === "UnknownError" &&
+  /database deleted/i.test(error.message);
+
+/** Lets a dropped connection's close event run, so the retry opens a new one. */
+const nextTask = () => new Promise((resolve) => setTimeout(resolve, 0));
+
 /** The failure as an Error, so the report says what happened. */
 const asError = (error: unknown) =>
   error instanceof Error
@@ -61,7 +76,8 @@ export async function writeSettings(name: string, value: unknown) {
     error = writeError;
   }
 
-  if (isAbortWithoutReason(error)) {
+  if (isAbortWithoutReason(error) || isDatabaseDeleted(error)) {
+    await nextTask();
     try {
       await set(name, value);
       warnedStorageFull = false;

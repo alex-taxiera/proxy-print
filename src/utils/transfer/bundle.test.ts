@@ -34,6 +34,7 @@ describe("buildBundle / parseBundle round trip", () => {
             fileName: "back.png",
             mimeType: "image/png",
             blob: cardBackBlob,
+            margin: "no",
           },
         },
       ],
@@ -51,7 +52,10 @@ describe("buildBundle / parseBundle round trip", () => {
       path: "presets/0/base.pdf",
     });
     expect(preset.basePdfBytes).toEqual(pdfBytes);
-    expect(preset.defaultCardBack?.kind).toBe("local");
+    expect(preset.defaultCardBack).toMatchObject({
+      kind: "local",
+      margin: "no",
+    });
     expect(await preset.defaultCardBackBlob?.arrayBuffer()).toEqual(
       await cardBackBlob.arrayBuffer(),
     );

@@ -29,6 +29,11 @@ const getPrintingsPage = async (
 ): Promise<ScryfallPrintingsPage> => {
   const response = await scryfallClient.get(url);
 
+  // Scryfall's answer to a search that matches nothing.
+  if (response.status === 404) {
+    return { data: [], has_more: false };
+  }
+
   if (!response.ok) {
     throw new Error(`Unable to load card printings (${response.status})`);
   }

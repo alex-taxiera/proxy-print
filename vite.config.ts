@@ -5,9 +5,13 @@ import { sentryVitePlugin } from "@sentry/vite-plugin";
 import { storybookTest } from "@storybook/addon-vitest/vitest-plugin";
 import react from "@vitejs/plugin-react";
 import { playwright } from "@vitest/browser-playwright";
+import { execSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "path";
 import { defineConfig } from "vite";
+
+import { sentryReleaseName } from "./src/utils/sentry-release";
 
 const dirname =
   typeof __dirname !== "undefined"
@@ -19,13 +23,48 @@ const dirname =
 // Cloudflare Worker and builds to its own directory.
 const isDesktop = Boolean(process.env.TAURI_ENV_PLATFORM);
 
+// The release workflow bumps package.json, tags that commit, and the tag
+// builds production and the desktop release.
+const isReleaseTag = process.env.GITHUB_REF_TYPE === "tag";
+const sentryRelease = sentryReleaseName({
+  version: (
+    JSON.parse(readFileSync(path.join(dirname, "package.json"), "utf8")) as {
+      version: string;
+    }
+  ).version,
+  sha: process.env.GITHUB_SHA ?? gitHead(),
+  isReleaseTag,
+});
+
+function gitHead(): string | undefined {
+  try {
+    return execSync("git rev-parse HEAD", { encoding: "utf8" }).trim();
+  } catch {
+    return undefined;
+  }
+}
+
 // More info at: https://storybook.js.org/docs/next/writing-tests/integrations/vitest-addon
 export default defineConfig({
   plugins: [
     react(),
+    // Injects the release name into the bundle. With SENTRY_AUTH_TOKEN set
+    // (CI deploys) it also uploads source maps, and a tagged build creates
+    // the release with its commits, so a "Fixes <issue>" commit resolves the
+    // issue in the version that shipped it.
     sentryVitePlugin({
-      org: "proxy-print",
-      project: "proxy-print",
+      org: "proxyprint",
+      project: "javascript-react",
+      release: {
+        name: sentryRelease,
+        // Other builds' events still create their release when they arrive.
+        create: isReleaseTag,
+        setCommits: isReleaseTag ? { auto: true, ignoreMissing: true } : false,
+      },
+      // A Sentry outage or an expired token mustn't stop a deploy.
+      errorHandler: (err) => {
+        console.warn("[sentry] release or source map upload failed:", err);
+      },
     }),
     ...(isDesktop ? [] : [cloudflare()]),
   ],

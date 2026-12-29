@@ -12,6 +12,7 @@ import type {
 } from "pdfjs-dist/legacy/build/pdf.mjs";
 
 import type { PdfManifest } from "@/utils/pdf-manifest/schema";
+import { PRINT_MARGIN_MM } from "@/utils/print-margin";
 
 import {
   BARE_CARD_BLEED_PT,
@@ -283,7 +284,7 @@ const manifestSkipper =
   };
 
 /**
- * Extract every card image from a PDF, normalized to card + 3mm bleed.
+ * Extract every card image from a PDF, normalized to card + print margin.
  * Problems with individual images are counted in `warnings`, never thrown.
  */
 export const extractPdfImages = async (
@@ -325,7 +326,7 @@ export const extractPdfImages = async (
     (ppm ? ppmCardSizeMm(ppm.project) : null) ??
     cardSizeMm;
   const cardPt = { w: cardMm.w * PT_PER_MM, h: cardMm.h * PT_PER_MM };
-  const bleedPt = 3 * PT_PER_MM;
+  const bleedPt = PRINT_MARGIN_MM * PT_PER_MM;
   const prefix = baseName(file.name);
   const warnings: ExtractionWarnings = {
     skewedSkipped: 0,

@@ -1,20 +1,17 @@
 import { IconButton, MenuSelectionDetails } from "@chakra-ui/react";
 import { useQueryClient } from "@tanstack/react-query";
-import { lazy, Suspense, useContext, useRef, useState } from "react";
+import { useContext, useRef, useState } from "react";
 import {
   LuArrowLeft,
   LuArrowRight,
   LuCheck,
   LuContrast,
   LuEllipsis,
-  LuExpand,
   LuFlipHorizontal2,
   LuGalleryVerticalEnd,
   LuImage,
   LuImageDown,
   LuPlus,
-  LuReplace,
-  LuShrink,
   LuSunDim,
   LuTrash,
   LuUndo,
@@ -32,14 +29,9 @@ import {
   MenuTriggerItem,
 } from "@/components/ui/menu";
 
+import { ChangePrintContext } from "@/context/ChangePrintContext";
 import { ImageSelectionContext } from "@/context/ImageSelectionContext";
-import {
-  getIsGoogleImage,
-  getIsLocalImage,
-  getIsScryfallImage,
-  Image,
-  ImagesContext,
-} from "@/context/ImagesContext";
+import { getIsLocalImage, Image, ImagesContext } from "@/context/ImagesContext";
 import { IS_DESKTOP } from "@/desktop/window";
 import { useHasCoarsePointer } from "@/hooks/useHasCoarsePointer";
 import { usePreviewData } from "@/hooks/usePreviewData";
@@ -47,20 +39,16 @@ import { useUpscaleImage } from "@/hooks/useUpscaleImage";
 import { getQueryKeyForImage, ImageQueryData } from "@/queries/images";
 import { useSettingsStore } from "@/store/settingsStore";
 import { renderCardImage } from "@/utils/card-image";
+import { getCanChangePrint } from "@/utils/change-print-queue";
 import { getKeybindLabels } from "@/utils/keybind-labels";
 import { readPickedFile } from "@/utils/read-picked-file";
+import { reportPickedFileError } from "@/utils/report-picked-file-error";
 import { UpscaleMethod } from "@/utils/upscale-methods";
 
 import { AddMoreDialog } from "./AddMoreDialog";
-import { ChangePrintDialog } from "./ChangePrintDialog";
+import { MarginMenuItem } from "./MarginMenuItem";
 import { UpscaleMenuItems } from "./UpscaleMenuItems";
-
-// Desktop only, so the website never downloads it.
-const MpcFillSwapDialog = lazy(() =>
-  import("./MpcFillSwapDialog").then((module) => ({
-    default: module.MpcFillSwapDialog,
-  })),
-);
+import { useSetMargin } from "./useSetMargin";
 
 export type CardContextMenuProps = React.PropsWithChildren<{
   image: Image;
@@ -94,12 +82,11 @@ export const CardContextMenu = ({
     onRemove,
     onReorder,
     onAddBack,
-    onReplaceScryfallPrinting,
-    onReplaceWithMpcFillImage,
     onRemoveBack,
     onFlipSlots,
     isLoadingProject,
   } = useContext(ImagesContext);
+  const { openChangePrint } = useContext(ChangePrintContext);
   const keybindLabels = getKeybindLabels();
   const { imageMatrix, cardsPerPage } = usePreviewData();
   const hasCoarsePointer = useHasCoarsePointer();
@@ -107,6 +94,7 @@ export const CardContextMenu = ({
   const backInputRef = useRef<HTMLInputElement>(null);
 
   const { upscaleImage } = useUpscaleImage();
+  const setMargin = useSetMargin();
 
   const isBackFace = face === "back";
 
@@ -115,13 +103,6 @@ export const CardContextMenu = ({
   const name = getIsLocalImage(image) ? image.file?.name : image.name;
 
   const [isAddMoreOpen, setIsAddMoreOpen] = useState(false);
-  const [isChangePrintOpen, setIsChangePrintOpen] = useState(false);
-  // Mounted on first use and kept, so it can animate closed.
-  const [mpcFillSwap, setMpcFillSwap] = useState({
-    mounted: false,
-    open: false,
-  });
-  const canSwapMpcFillArt = IS_DESKTOP && Boolean(slotId);
 
   const buildOnAddClick = (count: number) => () => {
     add(count);
@@ -133,8 +114,6 @@ export const CardContextMenu = ({
 
   const hasOriginalData = queryData && "original" in queryData;
 
-  const canAddBleed = hasOriginalData ? !queryData.hasBleed : false;
-  const canRemoveBleed = hasOriginalData ? queryData.hasBleed : false;
   const canUpscale = hasOriginalData ? !queryData.isUpscaled : false;
   const canRemoveUpscale = hasOriginalData ? queryData.isUpscaled : false;
   const canDarkenEdges = hasOriginalData ? !queryData.hasDarkenedEdges : false;
@@ -152,42 +131,6 @@ export const CardContextMenu = ({
       queryClient.setQueryData<ImageQueryData>(
         getQueryKeyForImage(image),
         () => ({ ...queryData, isProcessing: processing }),
-      );
-    }
-  };
-
-  const onAddBleedClick = async () => {
-    if (queryData && "original" in queryData && !queryData.hasBleed) {
-      setProcessing(true);
-      const base = queryData.upscaledOriginal ?? queryData.original;
-      const data = await renderCardImage(
-        base,
-        queryData.mimeType,
-        Number(settings.cardWidth),
-        Number(settings.cardHeight),
-        { hasBleed: true, hasDarkenedEdges: queryData.hasDarkenedEdges },
-      );
-      queryClient.setQueryData<ImageQueryData>(
-        getQueryKeyForImage(image),
-        () => ({ ...queryData, data, hasBleed: true }),
-      );
-    }
-  };
-
-  const onRemoveBleedClick = async () => {
-    if (queryData && "original" in queryData && queryData.hasBleed) {
-      setProcessing(true);
-      const base = queryData.upscaledOriginal ?? queryData.original;
-      const data = await renderCardImage(
-        base,
-        queryData.mimeType,
-        Number(settings.cardWidth),
-        Number(settings.cardHeight),
-        { hasBleed: false, hasDarkenedEdges: queryData.hasDarkenedEdges },
-      );
-      queryClient.setQueryData<ImageQueryData>(
-        getQueryKeyForImage(image),
-        () => ({ ...queryData, data, hasBleed: false }),
       );
     }
   };
@@ -281,7 +224,9 @@ export const CardContextMenu = ({
           upscaledOriginal: undefined,
           isUpscaled: false,
           upscaleMethod: undefined,
+          // Printed as it is, so its edge is what stands in for the margin.
           hasBleed: false,
+          margin: "yes",
           hasDarkenedEdges: false,
         }),
       );
@@ -316,8 +261,13 @@ export const CardContextMenu = ({
   const onBackFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file || !slotId) return;
-    onAddBack(slotId, await readPickedFile(file));
-    e.target.value = "";
+    try {
+      onAddBack(slotId, await readPickedFile(file));
+    } catch (error) {
+      reportPickedFileError(error, file.name);
+    } finally {
+      e.target.value = "";
+    }
   };
 
   const onRemoveBackClick = () => {
@@ -408,25 +358,13 @@ export const CardContextMenu = ({
               <MenuItemText>Remove upscale</MenuItemText>
             </MenuItem>
           ) : null}
-          {canAddBleed && !isBackFace ? (
-            <MenuItem
-              value="add-bleed"
-              onSelect={() => void onAddBleedClick()}
-              disabled={isLoadingProject}
-            >
-              <LuExpand />
-              <MenuItemText>Add bleed</MenuItemText>
-            </MenuItem>
-          ) : null}
-          {canRemoveBleed && !isBackFace ? (
-            <MenuItem
-              value="remove-bleed"
-              onSelect={() => void onRemoveBleedClick()}
-              disabled={isLoadingProject}
-            >
-              <LuShrink />
-              <MenuItemText>Remove bleed</MenuItemText>
-            </MenuItem>
+          {hasOriginalData ? (
+            <MarginMenuItem
+              value={queryData.margin ?? "auto"}
+              hasMargin={!queryData.hasBleed}
+              onChange={(choice) => void setMargin([image], choice)}
+              disabled={isLoadingProject || queryData.isProcessing}
+            />
           ) : null}
           {canDarkenEdges && !isBackFace ? (
             <MenuItem
@@ -458,24 +396,14 @@ export const CardContextMenu = ({
               <MenuItemText>Revert to original</MenuItemText>
             </MenuItem>
           ) : null}
-          {getIsScryfallImage(image) && !isBackFace && slotId ? (
+          {slotId && getCanChangePrint(image, face, IS_DESKTOP) ? (
             <MenuItem
               value="change-print"
-              onSelect={() => setIsChangePrintOpen(true)}
+              onSelect={() => openChangePrint(slotId, face)}
               disabled={isLoadingProject}
             >
               <LuGalleryVerticalEnd />
               <MenuItemText>Change print...</MenuItemText>
-            </MenuItem>
-          ) : null}
-          {canSwapMpcFillArt ? (
-            <MenuItem
-              value="swap-mpcfill-art"
-              onSelect={() => setMpcFillSwap({ mounted: true, open: true })}
-              disabled={isLoadingProject}
-            >
-              <LuReplace />
-              <MenuItemText>Swap art (MPCFill)...</MenuItemText>
             </MenuItem>
           ) : null}
         </MenuItemGroup>
@@ -595,30 +523,6 @@ export const CardContextMenu = ({
         open={isAddMoreOpen}
         onOpenChange={({ open }) => setIsAddMoreOpen(open)}
       />
-      {getIsScryfallImage(image) && slotId ? (
-        <ChangePrintDialog
-          cardName={image.name}
-          currentUri={image.uri}
-          open={isChangePrintOpen}
-          onOpenChange={({ open }) => setIsChangePrintOpen(open)}
-          onSelect={(printing) => onReplaceScryfallPrinting(slotId, printing)}
-        />
-      ) : null}
-      {mpcFillSwap.mounted && slotId ? (
-        <Suspense fallback={null}>
-          <MpcFillSwapDialog
-            initialQuery={
-              getIsGoogleImage(image) && image.query
-                ? image.query
-                : (name ?? "")
-            }
-            currentId={getIsGoogleImage(image) ? image.id : null}
-            open={mpcFillSwap.open}
-            onOpenChange={({ open }) => setMpcFillSwap({ mounted: true, open })}
-            onSelect={(data) => onReplaceWithMpcFillImage(slotId, face, data)}
-          />
-        </Suspense>
-      ) : null}
     </MenuRoot>
   );
 };

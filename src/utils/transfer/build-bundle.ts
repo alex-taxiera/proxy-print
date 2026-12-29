@@ -1,4 +1,5 @@
 import { Settings } from "@/context/SettingsContext";
+import type { MarginChoice } from "@/queries/images";
 import { blobSink, type ByteSink } from "@/utils/byte-sink";
 
 import {
@@ -24,13 +25,19 @@ export type BundlePresetInput = {
   basePdf: { name: string; pageCount: number; bytes: Uint8Array } | null;
   defaultCardBack:
     | { kind: "google"; id: string; name: string; query?: string }
-    | { kind: "scryfall"; uri: string; name: string }
+    | {
+        kind: "scryfall";
+        uri: string;
+        name: string;
+        margin?: MarginChoice;
+      }
     | {
         kind: "local";
         hash: string;
         fileName: string;
         mimeType: string;
         blob: Blob;
+        margin?: MarginChoice;
       }
     | null;
 };
@@ -95,6 +102,7 @@ export const writeBundle = async (input: BuildBundleInput, sink: ByteSink) => {
           fileName: cardBack.fileName,
           mimeType: cardBack.mimeType,
           path,
+          margin: cardBack.margin,
         };
       } else {
         defaultCardBack = preset.defaultCardBack;

@@ -1,5 +1,6 @@
 mod cardanvil_print;
 mod http;
+mod io_error;
 mod mpcfill;
 mod pdf_job;
 mod save_file;

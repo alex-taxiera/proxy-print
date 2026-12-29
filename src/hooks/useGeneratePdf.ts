@@ -17,14 +17,15 @@ import {
   ImageQueryData,
 } from "@/queries/images";
 import { selectActiveBasePdf, useSettingsStore } from "@/store/settingsStore";
-import { APP_OUTDATED_MESSAGE, isAppOutdated } from "@/utils/app-outdated";
+import { APP_OUTDATED_MESSAGE, checkAppVersion } from "@/utils/app-outdated";
+import { cardImageError } from "@/utils/card-image-error";
 import { invertHexColor } from "@/utils/invert-hex-color";
-import { isBlobReadable } from "@/utils/is-blob-readable";
 import { isOutOfMemoryError } from "@/utils/is-out-of-memory-error";
 import { buildPdfManifest } from "@/utils/pdf-manifest/schema";
 import { createPdfSink, type PdfSink } from "@/utils/pdf-output";
 import { PdfUserError } from "@/utils/pdf-user-error";
 import { workerStartError } from "@/utils/pdf-worker-start-error";
+import { coveringWidthMm } from "@/utils/print-margin";
 import { progressEvents } from "@/utils/progress-events";
 import PdfWorker from "@/workers/pdf-worker?worker";
 
@@ -118,8 +119,8 @@ export const useGeneratePdf = (
   const generatePdf = () =>
     new Promise<void>((resolve, reject) => {
       const liveWorkers = new Set<Worker>();
-      // Whether any worker in this export has answered, which proves the
-      // worker script loads here (see `workerStartError`).
+      // Whether any worker in this export has loaded its script, which
+      // proves the worker script loads here (see `workerStartError`).
       let aWorkerStarted = false;
       // Created once generation starts; it holds the pages until they're saved.
       let sink: PdfSink | null = null;
@@ -232,16 +233,15 @@ export const useGeneratePdf = (
       }
 
       // Compute crop fractions analytically in mm-space.
-      // The <img> has CSS width = imgWidthMm, height = auto (natural aspect ratio).
+      // The <img> covers the card and its margin, so it is imgWidthMm wide
+      // (see coveringWidthMm) at its natural aspect ratio.
       // So rendered img height in px = imgWidth_px × (naturalH_px / naturalW_px).
       // Crop fraction for width:  containerWidthMm / imgWidthMm × naturalW_px
       // Crop fraction for height: containerHeightMm / rendered_imgHeight_px × naturalH_px
       //                         = containerHeightMm / (imgWidthMm × naturalH/naturalW) × naturalH_px
       //                         = containerHeightMm / imgWidthMm × naturalW_px   ← naturalH cancels!
       // Both sourceWidth and sourceHeight divide by imgWidthMm and multiply by naturalWidth.
-      const imageZoomMm = 6.2;
       const imageContainerBufferMm = guideBorderWidth;
-      const imgWidthMm = cardWidth + imageZoomMm;
 
       // Build per-page image assignments; each entry carries the full image object
       const assignments: PossiblyEmptyImage[][] = pages.map((page) =>
@@ -299,9 +299,22 @@ export const useGeneratePdf = (
         const { pdfX, pdfY } = cardOffset;
 
         let imageBytes: Uint8Array | null = null;
-        const downloadableImageData = typedImage
-          ? await loadImageData(typedImage)
-          : undefined;
+        let downloadableImageData: ImageQueryData | undefined;
+        if (typedImage) {
+          try {
+            downloadableImageData = await loadImageData(typedImage);
+          } catch (error) {
+            // A local image is made from its file, so one that won't load
+            // is a file the browser can't read or decode: say which card.
+            // A download that fails is left to report itself.
+            if (!getIsLocalImage(typedImage)) throw error;
+            throw await cardImageError(
+              getImageName(typedImage),
+              typedImage.file,
+              error,
+            );
+          }
+        }
 
         const rawMimeType = convertToJpg
           ? "image/jpeg"
@@ -332,18 +345,10 @@ export const useGeneratePdf = (
                 tempImg = await decodeImage(imageSrc);
               } catch (error) {
                 if (decode >= MAX_IMAGE_DECODES) {
-                  // The browser can lose the file behind a stored image (iOS
-                  // clears it when the device runs low on space). Only
-                  // adding the card again brings it back.
-                  if (!(await isBlobReadable(downloadableImageData.data))) {
-                    throw new PdfUserError(
-                      `The browser lost its stored copy of the image for "${getImageName(typedImage)}", which can happen when the device is low on space. Remove that card and add it again.`,
-                      { cause: error },
-                    );
-                  }
-                  throw new Error(
-                    `Couldn't read the image for "${getImageName(typedImage)}". Try removing and re-adding that card.`,
-                    { cause: error },
+                  throw await cardImageError(
+                    getImageName(typedImage),
+                    downloadableImageData.data,
+                    error,
                   );
                 }
                 Sentry.addBreadcrumb({
@@ -357,6 +362,11 @@ export const useGeneratePdf = (
               }
             }
 
+            const imgWidthMm = coveringWidthMm(
+              cardWidth,
+              cardHeight,
+              tempImg.naturalWidth / tempImg.naturalHeight,
+            );
             const sourceWidth =
               (containerWidthMm / imgWidthMm) * tempImg.naturalWidth;
             const sourceHeight =
@@ -632,8 +642,12 @@ export const useGeneratePdf = (
           }>,
         ) => {
           if (settled) return;
-          heardFrom = true;
           aWorkerStarted = true;
+          // Sent as soon as the script runs, before this worker has any
+          // work. Only work answered counts as hearing from it, so a worker
+          // that dies before its first card is still given another start.
+          if (e.data.type === "ready") return;
+          heardFrom = true;
           switch (e.data.type) {
             case "cardProcessed": {
               progress++;
@@ -741,7 +755,8 @@ export const useGeneratePdf = (
           console.error("Worker error:", e.error ?? e.message);
           // An error with no message from a worker that hasn't answered yet
           // means it never started: its script didn't load, or the browser
-          // couldn't spare a thread. A script error always has a message.
+          // couldn't spare a thread. A script error always has a message
+          // (though Safari gives one for a script that came back as HTML).
           // Workers start mid-run as others finish, so give the page another
           // worker rather than throw away the pages already built.
           const failedToStart = !heardFrom && !e.message;
@@ -752,8 +767,8 @@ export const useGeneratePdf = (
             cardsSent.delete(worker);
             // A page left open across a deploy asks for a worker script the
             // site no longer has, which no retry can fix.
-            void isAppOutdated().then((outdated) => {
-              if (outdated) {
+            void checkAppVersion().then((status) => {
+              if (status === "outdated") {
                 fail(new AppOutdatedError(APP_OUTDATED_MESSAGE));
               } else if (attempt < MAX_WORKER_STARTS) {
                 Sentry.addBreadcrumb({
@@ -767,20 +782,39 @@ export const useGeneratePdf = (
                   WORKER_RETRY_DELAY_MS,
                 );
               } else {
-                fail(workerStartError(workerIndex, aWorkerStarted));
+                fail(
+                  workerStartError(workerIndex, {
+                    anotherWorkerStarted: aWorkerStarted,
+                    offline: status === "unreachable",
+                  }),
+                );
               }
             });
             return;
           }
           // A worker ErrorEvent often carries no error object (a failed
           // module load, say), so never reject with that undefined.
-          fail(
+          const crash =
             e.error instanceof Error
               ? e.error
               : new Error(
                   `PDF Worker ${workerIndex} crashed: ${e.message || "unknown error"}`,
-                ),
-          );
+                );
+          if (!heardFrom) {
+            // Safari runs the index.html a deploy leaves in place of an old
+            // worker script, and reports "SyntaxError: Unexpected token '<'"
+            // where other browsers report a start with no message. Rule out
+            // a page left open across a deploy before calling it a crash.
+            void checkAppVersion().then((status) =>
+              fail(
+                status === "outdated"
+                  ? new AppOutdatedError(APP_OUTDATED_MESSAGE)
+                  : crash,
+              ),
+            );
+            return;
+          }
+          fail(crash);
         };
 
         // start the worker
