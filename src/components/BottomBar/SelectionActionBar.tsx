@@ -284,7 +284,7 @@ export const SelectionActionBar = () => {
                 <MarginMenuItem
                   {...margin}
                   onChange={setMargin}
-                  disabled={isLoadingProject}
+                  disabled={isLoadingProject || margin.disabled}
                 />
               ) : null}
               {canDarkenEdges ? (

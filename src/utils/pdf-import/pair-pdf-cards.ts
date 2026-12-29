@@ -8,6 +8,7 @@
 // printer offset) and without requiring a particular draw order.
 import type { SlotInputData } from "@/context/ImagesContext";
 
+import { toLocalImage } from "./to-local-image";
 import type { ExtractedCard, ExtractedPage, ImportedImage } from "./types";
 
 export type BackMode = "none" | "duplex" | "shared-back";
@@ -69,7 +70,7 @@ export const matchBacks = (
 
 /** The card's MPCFill art when known, otherwise its extracted pixels. */
 const toImage = (card: ExtractedCard): ImportedImage =>
-  card.remote ?? { file: card.file, hash: card.hash };
+  card.remote ?? toLocalImage(card);
 
 const identity = (image: ImportedImage) =>
   "hash" in image ? image.hash : "id" in image ? `id:${image.id}` : image.uri;

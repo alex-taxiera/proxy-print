@@ -2,9 +2,10 @@ import { QueryClient } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useCardSizeRedrawStore } from "@/store/cardSizeRedrawStore";
+import { renderCardImage } from "@/utils/card-image";
 
 import { REDRAW_DELAY_MS, scheduleCardSizeRedraw } from "./card-size-redraw";
-import { MAX_CONCURRENT_RENDERS, rerenderImage } from "./image-margin";
+import { MAX_CONCURRENT_RENDERS } from "./image-margin";
 import {
   getGoogleImageQueryKey,
   getLocalImageQueryKey,
@@ -15,9 +16,9 @@ const settings = vi.hoisted(() => ({ cardWidth: "63", cardHeight: "88" }));
 vi.mock("@/store/settingsStore", () => ({
   useSettingsStore: { getState: () => ({ settings }) },
 }));
-vi.mock("./image-margin", async (original) => ({
-  ...(await original<typeof import("./image-margin")>()),
-  rerenderImage: vi.fn(),
+vi.mock("@/utils/card-image");
+vi.mock("@/utils/add-bleed", () => ({
+  needsBleedFromFile: () => Promise.resolve(true),
 }));
 
 const file = new File(["card"], "card.png", { type: "image/png" });
@@ -45,11 +46,7 @@ beforeEach(() => {
   vi.spyOn(console, "warn").mockImplementation(() => undefined);
   queryClient = new QueryClient();
   settings.cardWidth = "63";
-  vi.mocked(rerenderImage)
-    .mockReset()
-    .mockImplementation((_, { margin = "auto" }) =>
-      Promise.resolve({ data: drawn, hasBleed: true, margin }),
-    );
+  vi.mocked(renderCardImage).mockReset().mockResolvedValue(drawn);
 });
 afterEach(() => vi.useRealTimers());
 
@@ -61,12 +58,12 @@ describe("scheduleCardSizeRedraw", () => {
       scheduleCardSizeRedraw(queryClient);
       await vi.advanceTimersByTimeAsync(REDRAW_DELAY_MS / 2);
     }
-    expect(rerenderImage).not.toHaveBeenCalled();
+    expect(renderCardImage).not.toHaveBeenCalled();
     expect(isRedrawing()).toBe(true);
 
     await vi.runAllTimersAsync();
-    expect(rerenderImage).toHaveBeenCalledTimes(1);
-    expect(vi.mocked(rerenderImage).mock.calls[0][2]).toBe(248);
+    expect(renderCardImage).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(renderCardImage).mock.calls[0][2]).toBe(248);
     expect(read("0")).toMatchObject({ data: drawn, hasBleed: true });
     expect(isRedrawing()).toBe(false);
   });
@@ -74,38 +71,42 @@ describe("scheduleCardSizeRedraw", () => {
   it("draws only a few cards at a time", async () => {
     let active = 0;
     let most = 0;
-    vi.mocked(rerenderImage).mockImplementation(async () => {
+    vi.mocked(renderCardImage).mockImplementation(async () => {
       most = Math.max(most, ++active);
       await new Promise((resolve) => setTimeout(resolve, 10));
       active--;
-      return { data: drawn, hasBleed: true, margin: "auto" };
+      return drawn;
     });
     add(20);
     scheduleCardSizeRedraw(queryClient);
     await vi.runAllTimersAsync();
-    expect(rerenderImage).toHaveBeenCalledTimes(20);
+    expect(renderCardImage).toHaveBeenCalledTimes(20);
     expect(most).toBe(MAX_CONCURRENT_RENDERS);
   });
 
   it("keeps a margin chosen while the card was being drawn", async () => {
     add(1);
-    vi.mocked(rerenderImage).mockImplementationOnce(async () => {
+    vi.mocked(renderCardImage).mockImplementationOnce(async () => {
       queryClient.setQueryData(getLocalImageQueryKey("0"), {
         ...image,
         margin: "yes",
       });
-      return Promise.resolve({ data: file, hasBleed: true, margin: "auto" });
+      return Promise.resolve(file);
     });
     scheduleCardSizeRedraw(queryClient);
     await vi.runAllTimersAsync();
-    expect(read("0")).toMatchObject({ data: drawn, margin: "yes" });
+    expect(read("0")).toMatchObject({
+      data: drawn,
+      hasBleed: false,
+      margin: "yes",
+    });
   });
 
   it("carries on past a card that can't be drawn or changed", async () => {
     add(2);
     const mpcFill = { data: file, mimeType: "image/png" };
     queryClient.setQueryData(getGoogleImageQueryKey("id"), mpcFill);
-    vi.mocked(rerenderImage).mockRejectedValueOnce(new Error("no"));
+    vi.mocked(renderCardImage).mockRejectedValueOnce(new Error("no"));
     scheduleCardSizeRedraw(queryClient);
     await vi.runAllTimersAsync();
     expect(read("0")).toEqual(image);

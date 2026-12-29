@@ -9,6 +9,7 @@ import {
   guardWindowClose,
   IS_DESKTOP,
 } from "@/desktop/window";
+import { isEditableImage, setImageMargin } from "@/queries/image-margin";
 import {
   ImageQueryData,
   getImageSignature,
@@ -206,6 +207,25 @@ export const ImagesProvider = (
     // so any render's closure behaves the same.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [defaultCardBack]);
+
+  // Loading a preset can bring a different margin for a card back whose image
+  // is already in the cache, which only reads it when it first loads.
+  useEffect(() => {
+    if (!defaultCardBack || "id" in defaultCardBack) return;
+    const { margin } = defaultCardBack;
+    const queryKey = getQueryKeyForImageData(defaultCardBack);
+    const cached = queryClient.getQueryData<ImageQueryData>(queryKey);
+    if (
+      margin === undefined ||
+      !isEditableImage(cached) ||
+      (cached.margin ?? "auto") === margin
+    ) {
+      return;
+    }
+    setImageMargin(queryClient, queryKey, margin).catch((error: unknown) => {
+      console.error("Couldn't change the card back's margin", error);
+    });
+  }, [defaultCardBack, queryClient]);
 
   const onAddSlots = (
     data: SlotInputData[],
