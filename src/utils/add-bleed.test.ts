@@ -71,6 +71,18 @@ describe("needsBleed for any card size", () => {
     expect(needsBleed(1040, 745, 86, 59)).toBe(true);
   });
 
+  it("finds the margin on a standard card used at another size", () => {
+    for (const [w, h] of [
+      [59, 86],
+      [70, 120],
+      [44, 68],
+    ]) {
+      expect(needsBleed(3264, 4440, w, h)).toBe(false);
+      expect(needsBleed(822, 1122, w, h)).toBe(false);
+      expect(needsBleed(4440, 3264, h, w)).toBe(false);
+    }
+  });
+
   it("still finds the margin when the size with it is shaped like a standard card", () => {
     expect(needsBleed(...cardImage(57, 82, 300, true), 57, 82)).toBe(false);
   });

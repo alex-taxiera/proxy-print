@@ -1,5 +1,7 @@
 import { createContext } from "react";
 
+import type { MarginChoice } from "@/queries/images";
+
 export type GoogleImageData = {
   id: string;
   name: string;
@@ -10,11 +12,15 @@ export type GoogleImageData = {
 export type LocalImageData = {
   file: File;
   hash: string;
+  /** The margin chosen for it as the default card back, which no project saves. */
+  margin?: MarginChoice;
 };
 
 export type ScryfallImageData = {
   uri: string;
   name: string;
+  /** The margin chosen for it as the default card back, which no project saves. */
+  margin?: MarginChoice;
 };
 
 export type EmptyImageData = {

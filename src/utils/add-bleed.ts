@@ -81,7 +81,8 @@ const ratioDistance = (a: number, b: number) => Math.abs(Math.log(a / b));
  *   when the two are within a pixel's rounding, the one that comes out at a
  *   usual DPI wins. If that can't tell either, bleed is added.
  * - An image of a bare card in another of the app's sizes can be closer to
- *   this size with the margin than without. It has no margin.
+ *   this size with the margin than without. It has no margin. One of another
+ *   size that does include its margin still has it.
  *
  * @param imageWidth - Width of the image in pixels
  * @param imageHeight - Height of the image in pixels
@@ -125,11 +126,17 @@ export function needsBleed(
 
   if (toBare < toMargin) return true;
 
+  // Closer to this size with the margin. It's still a bare card if it is one
+  // of another named size, unless it fits one of those with the margin.
   const isLandscape = targetWidthMm > targetHeightMm;
-  return Object.values(CARD_DIMENSIONS).some(({ width, height }) => {
-    const ratio = isLandscape ? height / width : width / height;
-    return ratioDistance(imageRatio, ratio) + rounding < toMargin;
-  });
+  const toNamed = (marginMm: number) =>
+    Math.min(
+      ...Object.values(CARD_DIMENSIONS).map(({ width, height }) => {
+        const ratio = (width + marginMm * 2) / (height + marginMm * 2);
+        return ratioDistance(imageRatio, isLandscape ? 1 / ratio : ratio);
+      }),
+    );
+  return toNamed(0) + rounding < Math.min(toMargin, toNamed(PRINT_MARGIN_MM));
 }
 
 /**

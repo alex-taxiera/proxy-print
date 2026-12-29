@@ -18,5 +18,5 @@ export const applyBasePdfPageSize = async (
   const pageWidth = (widthPts / ptsPerUnit).toFixed(3);
   const pageHeight = (heightPts / ptsPerUnit).toFixed(3);
 
-  await handle({ pageWidth, pageHeight });
+  handle({ pageWidth, pageHeight });
 };
