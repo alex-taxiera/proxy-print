@@ -10,6 +10,9 @@ import type { PdfImageOp, PdfLineOp, PdfRenderOp } from "./pdf-types";
 
 const MM_PTS = 72 / 25.4; // 1 mm in pts ≈ 2.8346
 const IN_PTS = 72; // 1 inch in pts
+// Only the signature bytes: the spec passes them through untouched.
+const PNG_BYTES = Uint8Array.of(0x89, 0x50, 0x4e, 0x47);
+const JPEG_BYTES = Uint8Array.of(0xff, 0xd8, 0xff);
 
 function imageOps(ops: PdfRenderOp[]): PdfImageOp[] {
   return ops.filter((o): o is PdfImageOp => o.op === "image");
@@ -63,7 +66,7 @@ const ALL_EDGE_CARD: CardData["cardPosition"] = {
 /** A single card on an A4 page (mm), at position (10, 15) mm. */
 function makeCard(overrides: Partial<CardData> = {}): CardData {
   return {
-    imageDataUrl: "data:image/png;base64,abc==",
+    imageBytes: PNG_BYTES,
     mimeType: "image/png",
     pdfX: 10,
     pdfY: 15,
@@ -152,15 +155,15 @@ describe("mimeType normalisation", () => {
 // Null image
 // ---------------------------------------------------------------------------
 
-describe("null imageDataUrl", () => {
+describe("null imageBytes", () => {
   it("produces no image op", () => {
-    const ops = buildCardRenderOps(makeCard({ imageDataUrl: null }), A4_MM);
+    const ops = buildCardRenderOps(makeCard({ imageBytes: null }), A4_MM);
     expect(imageOps(ops)).toHaveLength(0);
   });
 
   it("still produces guide ops when guides are enabled", () => {
     const ops = buildCardRenderOps(
-      makeCard({ imageDataUrl: null, guides: GUIDES_DEFAULT }),
+      makeCard({ imageBytes: null, guides: GUIDES_DEFAULT }),
       A4_MM,
     );
     expect(lineOps(ops).length).toBeGreaterThan(0);
@@ -488,7 +491,7 @@ describe("snapshot", () => {
   it("full ops snapshot — A4/mm, guides enabled, all edge positions", () => {
     const ops = buildCardRenderOps(
       {
-        imageDataUrl: "data:image/jpeg;base64,/9j/abc==",
+        imageBytes: JPEG_BYTES,
         mimeType: "image/jpeg",
         pdfX: 5,
         pdfY: 8,

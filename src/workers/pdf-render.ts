@@ -10,16 +10,6 @@ import type {
   PdfRenderOp,
 } from "./pdf-types";
 
-function dataUrlToUint8Array(dataUrl: string): Uint8Array {
-  const base64 = dataUrl.slice(dataUrl.indexOf(",") + 1);
-  const binary = atob(base64);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i++) {
-    bytes[i] = binary.charCodeAt(i);
-  }
-  return bytes;
-}
-
 export function renderLineOp(page: PDFPage, op: PdfLineOp): void {
   const [r, g, b] = op.color;
   page.drawLine({
@@ -47,12 +37,10 @@ export async function renderImageOp(
   page: PDFPage,
   op: PdfImageOp,
 ): Promise<void> {
-  const bytes = dataUrlToUint8Array(op.src);
-
   const embedded =
     op.mimeType === "image/jpeg"
-      ? await pdfDoc.embedJpg(bytes)
-      : await pdfDoc.embedPng(bytes);
+      ? await pdfDoc.embedJpg(op.bytes)
+      : await pdfDoc.embedPng(op.bytes);
 
   page.drawImage(embedded, {
     x: op.x,
