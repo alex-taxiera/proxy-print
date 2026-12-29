@@ -114,6 +114,11 @@ const pickedFileTarget = async (
  * - `NoModificationAllowedError`: the operating system denied access: the
  *   file is read-only, or the folder is one the browser may not write to,
  *   as Windows' Controlled folder access makes Documents and Desktop.
+ * - `AbortError`: the browser stopped the save itself. Its security checks
+ *   blocked the finished file ("Aborted due to security policy."), or the
+ *   write to disk broke off ("Failed to write data to data pipe."), as when
+ *   antivirus or a sync app interrupts it. The page never aborts the
+ *   writable (except through `abort()`, which ignores its errors).
  */
 const explainPickedFileFailure = async <T>(
   operation: Promise<T>,
@@ -143,6 +148,12 @@ const explainPickedFileFailure = async <T>(
     if (error.name === "NoModificationAllowedError") {
       throw new PdfUserError(
         "Your computer didn't allow the browser to save to that folder or file. It may be read-only or protected, as Windows protects Documents and Desktop from browsers when Controlled folder access is on. Save it somewhere else, such as Downloads.",
+        { cause: error },
+      );
+    }
+    if (error.name === "AbortError") {
+      throw new PdfUserError(
+        "Your browser stopped saving the PDF to the file you picked. Its security settings may have blocked the file, or antivirus or a sync app may have interrupted the save. Try again, or save it somewhere else, such as Downloads.",
         { cause: error },
       );
     }

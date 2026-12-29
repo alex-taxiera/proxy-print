@@ -1,4 +1,8 @@
-import { CARD_DIMENSIONS, type CardSize } from "@/context/SettingsContext";
+import {
+  CARD_DIMENSIONS,
+  cardSizeName,
+  type CardSize,
+} from "@/context/SettingsContext";
 import type { CardAnvilPrintItem } from "@/desktop/cardanvil-print";
 
 /**
@@ -47,11 +51,22 @@ export const cardSizeChange = (
       cardHeight: string;
       named: CardSize | null;
     } => {
-  const cardWidth = mmString(size.widthMm);
-  const cardHeight = mmString(size.heightMm);
+  // A Standard card comes as 63 x 88 mm; take it at the size it has here.
+  const named = cardSizeName(size.widthMm, size.heightMm);
+  const cardWidth = named
+    ? String(CARD_DIMENSIONS[named].width)
+    : mmString(size.widthMm);
+  const cardHeight = named
+    ? String(CARD_DIMENSIONS[named].height)
+    : mmString(size.heightMm);
+  const currentName = cardSizeName(
+    Number(current.cardWidth),
+    Number(current.cardHeight),
+  );
   if (
-    Number(current.cardWidth) === Number(cardWidth) &&
-    Number(current.cardHeight) === Number(cardHeight)
+    (named !== null && named === currentName) ||
+    (Number(current.cardWidth) === Number(cardWidth) &&
+      Number(current.cardHeight) === Number(cardHeight))
   ) {
     return { kind: "same" };
   }
@@ -59,12 +74,6 @@ export const cardSizeChange = (
   if (!fits(size.widthMm) || !fits(size.heightMm)) {
     return { kind: "unsupported" };
   }
-  const named =
-    (Object.keys(CARD_DIMENSIONS) as CardSize[]).find(
-      (key) =>
-        CARD_DIMENSIONS[key].width === Number(cardWidth) &&
-        CARD_DIMENSIONS[key].height === Number(cardHeight),
-    ) ?? null;
   return { kind: "change", cardWidth, cardHeight, named };
 };
 

@@ -323,7 +323,7 @@ export const Preview = () => {
                 "--columns-per-page": currentPageData.gridColumns.toString(),
                 "--grid-columns": currentPageData.gridColumns.toString(),
                 "--bleed-edge-width": "var(--bleed-edge, 0mm)",
-                "--image-zoom-width": "var(--image-zoom, 6.2mm)",
+                "--image-zoom-width": "var(--image-zoom)",
                 "--guide-display":
                   currentPageData.pageType === "back" &&
                   !settings.backPagesShowGuides

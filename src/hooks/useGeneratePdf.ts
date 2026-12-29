@@ -25,6 +25,7 @@ import { buildPdfManifest } from "@/utils/pdf-manifest/schema";
 import { createPdfSink, type PdfSink } from "@/utils/pdf-output";
 import { PdfUserError } from "@/utils/pdf-user-error";
 import { workerStartError } from "@/utils/pdf-worker-start-error";
+import { coveringWidthMm } from "@/utils/print-margin";
 import { progressEvents } from "@/utils/progress-events";
 import PdfWorker from "@/workers/pdf-worker?worker";
 
@@ -203,16 +204,15 @@ export const useGeneratePdf = (
       }
 
       // Compute crop fractions analytically in mm-space.
-      // The <img> has CSS width = imgWidthMm, height = auto (natural aspect ratio).
+      // The <img> covers the card and its margin, so it is imgWidthMm wide
+      // (see coveringWidthMm) at its natural aspect ratio.
       // So rendered img height in px = imgWidth_px × (naturalH_px / naturalW_px).
       // Crop fraction for width:  containerWidthMm / imgWidthMm × naturalW_px
       // Crop fraction for height: containerHeightMm / rendered_imgHeight_px × naturalH_px
       //                         = containerHeightMm / (imgWidthMm × naturalH/naturalW) × naturalH_px
       //                         = containerHeightMm / imgWidthMm × naturalW_px   ← naturalH cancels!
       // Both sourceWidth and sourceHeight divide by imgWidthMm and multiply by naturalWidth.
-      const imageZoomMm = 6.2;
       const imageContainerBufferMm = guideBorderWidth;
-      const imgWidthMm = cardWidth + imageZoomMm;
 
       // Build per-page image assignments; each entry carries the full image object
       const assignments: PossiblyEmptyImage[][] = pages.map((page) =>
@@ -333,6 +333,11 @@ export const useGeneratePdf = (
               }
             }
 
+            const imgWidthMm = coveringWidthMm(
+              cardWidth,
+              cardHeight,
+              tempImg.naturalWidth / tempImg.naturalHeight,
+            );
             const sourceWidth =
               (containerWidthMm / imgWidthMm) * tempImg.naturalWidth;
             const sourceHeight =

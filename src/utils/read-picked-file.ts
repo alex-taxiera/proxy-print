@@ -35,11 +35,18 @@ export class BrowserStorageFullError extends Error {
 
 /**
  * Chromium fails a read of a picked file that's gone with NotFoundError, and
- * of one that changed since it was picked with NotReadableError.
+ * of one that changed since it was picked with NotReadableError. Firefox
+ * fails a read it couldn't finish with AbortError ("The operation was
+ * aborted."): nothing here aborts a read, so it's the file, not the app.
  */
+const FILE_GONE_ERRORS = new Set([
+  "NotFoundError",
+  "NotReadableError",
+  "AbortError",
+]);
+
 const isFileGoneError = (error: unknown) =>
-  error instanceof DOMException &&
-  (error.name === "NotFoundError" || error.name === "NotReadableError");
+  error instanceof DOMException && FILE_GONE_ERRORS.has(error.name);
 
 /**
  * Reads the bytes of a file the user picked or dropped. One that can't be

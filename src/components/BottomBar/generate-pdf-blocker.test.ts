@@ -27,6 +27,7 @@ const idle = {
   isRendering: false,
   isLoadingProject: false,
   isLoadingImages: false,
+  isResizingCards: false,
 };
 
 describe("getGeneratePdfBlocker", () => {
@@ -68,5 +69,8 @@ describe("getGeneratePdfBlocker", () => {
     expect(
       getGeneratePdfBlocker({ ...idle, pages, isLoadingImages: true }),
     ).toBe("Downloading images...");
+    expect(
+      getGeneratePdfBlocker({ ...idle, pages, isResizingCards: true }),
+    ).toBe("Resizing cards...");
   });
 });

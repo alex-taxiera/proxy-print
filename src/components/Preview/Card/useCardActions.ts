@@ -22,9 +22,9 @@ import {
 import { usePreviewData } from "@/hooks/usePreviewData";
 import { useUpscaleImage } from "@/hooks/useUpscaleImage";
 import {
-  getIsDownloadableImageCacheEvent,
   ImageQueryData,
   getQueryKeyForImage,
+  type MarginChoice,
 } from "@/queries/images";
 import { useSettingsStore } from "@/store/settingsStore";
 import { renderCardImage } from "@/utils/card-image";
@@ -32,6 +32,9 @@ import { downloadBlob } from "@/utils/download-blob";
 import { formatCount } from "@/utils/pluralize";
 import { UpscaleMethod } from "@/utils/upscale-methods";
 import ZipWorker from "@/workers/zip-worker?worker";
+
+import type { MarginMenuItemProps } from "./MarginMenuItem";
+import { useSetMargin } from "./useSetMargin";
 
 const getExtensionFromMimeType = (mimeType: string) => {
   const extension = mimeType.split("/").pop();
@@ -113,12 +116,14 @@ const hasOriginal = (
   isUpscaled: boolean;
   hasBleed: boolean;
   hasDarkenedEdges?: boolean;
+  margin?: MarginChoice;
+  isProcessing?: boolean;
   upscaledOriginal?: Blob;
 } => "original" in queryData;
 
 type CardActionStates = {
-  canAddBleed: boolean;
-  canRemoveBleed: boolean;
+  /** Null when none of the cards can have their margin chosen. */
+  margin: Pick<MarginMenuItemProps, "value" | "hasMargin" | "disabled"> | null;
   canUpscale: boolean;
   canRemoveUpscale: boolean;
   canDarkenEdges: boolean;
@@ -127,8 +132,7 @@ type CardActionStates = {
 };
 
 const defaultCardActionStates: CardActionStates = {
-  canAddBleed: false,
-  canRemoveBleed: false,
+  margin: null,
   canUpscale: false,
   canRemoveUpscale: false,
   canDarkenEdges: false,
@@ -148,9 +152,20 @@ const getCardActionStates = (
     queryClient.getQueryData<ImageQueryData>(getQueryKeyForImage(image)),
   );
 
+  const editable = allData.filter((d) => d !== undefined).filter(hasOriginal);
+  const choices = new Set(editable.map((d) => d.margin ?? "auto"));
+  const bleeds = new Set(editable.map((d) => d.hasBleed));
+
   return {
-    canAddBleed: allData.some((d) => d && hasOriginal(d) && !d.hasBleed),
-    canRemoveBleed: allData.some((d) => d && hasOriginal(d) && d.hasBleed),
+    margin:
+      editable.length > 0
+        ? {
+            value: choices.size === 1 ? [...choices][0] : null,
+            hasMargin: bleeds.size === 1 ? !editable[0].hasBleed : null,
+            // Another action would write its older copy of the image back.
+            disabled: editable.some((d) => d.isProcessing),
+          }
+        : null,
     canUpscale: allData.some((d) => d && hasOriginal(d) && !d.isUpscaled),
     canRemoveUpscale: allData.some((d) => d && hasOriginal(d) && d.isUpscaled),
     canDarkenEdges: allData.some(
@@ -192,6 +207,7 @@ export const useCardActions = ({
   const settings = useSettingsStore((s) => s.settings);
   const queryClient = useQueryClient();
   const { upscaleImage } = useUpscaleImage();
+  const setMargin = useSetMargin();
 
   const trackedImageKeys = useMemo(
     () =>
@@ -209,9 +225,9 @@ export const useCardActions = ({
   const subscribeToImageCache = useCallback(
     (onStoreChange: () => void) =>
       queryClient.getQueryCache().subscribe((event) => {
-        if (!getIsDownloadableImageCacheEvent(event) || !event.query) {
-          return;
-        }
+        // The menus show what is chosen for an image, so follow every change
+        // to one; the keys below keep it to the cards selected.
+        if (event.type !== "updated" && event.type !== "removed") return;
 
         const queryKey = JSON.stringify(event.query.queryKey);
         if (trackedImageKeysRef.current.has(queryKey)) {
@@ -359,74 +375,6 @@ export const useCardActions = ({
       description:
         "Their images couldn't be read, or were too large to process. Try again, or remove those cards and add their images again.",
     });
-  };
-
-  const addBleed = () => {
-    void Promise.all(
-      images.map(async (image) => {
-        const queryData = queryClient.getQueryData<ImageQueryData>(
-          getQueryKeyForImage(image),
-        );
-        if (queryData && hasOriginal(queryData) && !queryData.hasBleed) {
-          queryClient.setQueryData<ImageQueryData>(
-            getQueryKeyForImage(image),
-            () => ({ ...queryData, isProcessing: true }),
-          );
-          try {
-            const base = queryData.upscaledOriginal ?? queryData.original;
-            const data = await renderCardImage(
-              base,
-              queryData.mimeType,
-              Number(settings.cardWidth),
-              Number(settings.cardHeight),
-              { hasBleed: true, hasDarkenedEdges: queryData.hasDarkenedEdges },
-            );
-            queryClient.setQueryData<ImageQueryData>(
-              getQueryKeyForImage(image),
-              () => ({ ...queryData, data, hasBleed: true }),
-            );
-          } catch (error) {
-            keepImage(image, queryData, error);
-            return false;
-          }
-        }
-        return true;
-      }),
-    ).then(warnIfFailed("add bleed to"));
-  };
-
-  const removeBleed = () => {
-    void Promise.all(
-      images.map(async (image) => {
-        const queryData = queryClient.getQueryData<ImageQueryData>(
-          getQueryKeyForImage(image),
-        );
-        if (queryData && hasOriginal(queryData) && queryData.hasBleed) {
-          queryClient.setQueryData<ImageQueryData>(
-            getQueryKeyForImage(image),
-            () => ({ ...queryData, isProcessing: true }),
-          );
-          try {
-            const base = queryData.upscaledOriginal ?? queryData.original;
-            const data = await renderCardImage(
-              base,
-              queryData.mimeType,
-              Number(settings.cardWidth),
-              Number(settings.cardHeight),
-              { hasBleed: false, hasDarkenedEdges: queryData.hasDarkenedEdges },
-            );
-            queryClient.setQueryData<ImageQueryData>(
-              getQueryKeyForImage(image),
-              () => ({ ...queryData, data, hasBleed: false }),
-            );
-          } catch (error) {
-            keepImage(image, queryData, error);
-            return false;
-          }
-        }
-        return true;
-      }),
-    ).then(warnIfFailed("remove bleed from"));
   };
 
   const setEdgeDarkening = (hasDarkenedEdges: boolean) => {
@@ -604,6 +552,7 @@ export const useCardActions = ({
             isUpscaled: false,
             upscaleMethod: undefined,
             hasBleed: false,
+            margin: "yes",
             hasDarkenedEdges: false,
           };
         },
@@ -634,10 +583,8 @@ export const useCardActions = ({
     removeBacks,
     flip,
     addMore,
-    canAddBleed: states.canAddBleed,
-    addBleed,
-    canRemoveBleed: states.canRemoveBleed,
-    removeBleed,
+    margin: states.margin,
+    setMargin: (choice: MarginChoice) => void setMargin(images, choice),
     canUpscale: states.canUpscale,
     upscale,
     canRemoveUpscale: states.canRemoveUpscale,

@@ -52,13 +52,19 @@ describe("cardSizeChange", () => {
     ).toEqual({ kind: "same" });
   });
 
+  it("takes 63 x 88 as this app's Standard, already set", () => {
+    expect(
+      cardSizeChange(standard, { cardWidth: "62.992", cardHeight: "87.884" }),
+    ).toEqual({ kind: "same" });
+  });
+
   it("switches to a named size", () => {
     expect(
       cardSizeChange(standard, { cardWidth: "70", cardHeight: "120" }),
     ).toEqual({
       kind: "change",
-      cardWidth: "63",
-      cardHeight: "88",
+      cardWidth: "62.992",
+      cardHeight: "87.884",
       named: "standard",
     });
   });

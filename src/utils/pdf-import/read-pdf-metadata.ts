@@ -30,6 +30,7 @@ import {
   type PdfManifest,
 } from "@/utils/pdf-manifest/schema";
 
+import { toLocalImage } from "./to-local-image";
 import type { ImportedImage, PdfExtraction } from "./types";
 
 /** Largest manifest we'll parse (bytes). */
@@ -95,7 +96,7 @@ export const resolveManifestImport = (
       if (item.defaultBack) {
         if (manifest.defaultCardBack?.kind === "local" && !defaultCardBack) {
           if (!draw) return null;
-          defaultCardBack = { file: draw.file, hash: draw.hash };
+          defaultCardBack = toLocalImage(draw);
         }
         continue;
       }
@@ -103,7 +104,7 @@ export const resolveManifestImport = (
       if (!ref) return null;
       if (ref.kind !== "local" || slots[item.slot][item.face]) continue;
       if (!draw) return null;
-      slots[item.slot][item.face] = { file: draw.file, hash: draw.hash };
+      slots[item.slot][item.face] = toLocalImage(draw);
     }
   }
 

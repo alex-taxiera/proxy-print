@@ -1,11 +1,11 @@
+import { CARD_DIMENSIONS } from "@/context/SettingsContext";
+
 import {
   darkenEdgePixels,
   getEdgeBandPx,
   NEAR_BLACK_THRESHOLD,
 } from "./darken-edges";
-
-/** Bleed generated on every edge, and assumed on images that include their own. */
-export const BLEED_MM = 3;
+import { PRINT_MARGIN_MM } from "./print-margin";
 
 /**
  * Card sizes come straight from form inputs, so an empty field arrives as 0.
@@ -43,15 +43,52 @@ export function calculateDpi(
 }
 
 /**
- * Detects if an image needs bleed to be added based on aspect ratio comparison.
- * Compares the image's aspect ratio to both the non-bleed and bleed aspect ratios
- * to determine which one the image is closer to.
+ * How far off an image's sides may be, in pixels: a stray pixel, and half of
+ * one for the card size not coming to a whole number.
+ */
+const PIXEL_SLACK = 1.5;
+
+/**
+ * Resolutions card images are usually made at, for `matchesCommonDpi`. Kept far
+ * apart, so a card with the margin at one isn't mistaken for a bare one at the
+ * next.
+ */
+const COMMON_DPIS = [72, 96, 150, 200, 300, 400, 600, 800, 1200, 2400];
+
+/** Whether the image is this physical size at a usual DPI. */
+const matchesCommonDpi = (
+  imageWidth: number,
+  imageHeight: number,
+  widthMm: number,
+  heightMm: number,
+) =>
+  COMMON_DPIS.some(
+    (dpi) =>
+      Math.abs(imageWidth - (widthMm / 25.4) * dpi) <= PIXEL_SLACK &&
+      Math.abs(imageHeight - (heightMm / 25.4) * dpi) <= PIXEL_SLACK,
+  );
+
+/** How far apart two aspect ratios are; the same with both turned sideways. */
+const ratioDistance = (a: number, b: number) => Math.abs(Math.log(a / b));
+
+/**
+ * Detects if an image needs bleed added, or already includes a print margin:
+ * PRINT_MARGIN_MM on every edge of the card size.
+ *
+ * An image only tells us its shape, so the card size with and without the
+ * margin are compared by aspect ratio. Two cases need more than that:
+ * - The margin barely changes the shape of a square or nearly square card, so
+ *   when the two are within a pixel's rounding, the one that comes out at a
+ *   usual DPI wins. If that can't tell either, bleed is added.
+ * - An image of a bare card in another of the app's sizes can be closer to
+ *   this size with the margin than without. It has no margin. One of another
+ *   size that does include its margin still has it.
  *
  * @param imageWidth - Width of the image in pixels
  * @param imageHeight - Height of the image in pixels
  * @param targetWidthMm - Target width without bleed in mm
  * @param targetHeightMm - Target height without bleed in mm
- * @returns true if the image aspect ratio is closer to the non-bleed aspect ratio, false otherwise
+ * @returns true if the image has no print margin of its own, false otherwise
  */
 export function needsBleed(
   imageWidth: number,
@@ -66,47 +103,53 @@ export function needsBleed(
     return false;
   }
 
-  // Calculate DPI from image dimensions and target size
-  const dpi = calculateDpi(
-    imageWidth,
-    imageHeight,
-    targetWidthMm,
-    targetHeightMm,
-  );
-  const mmToPixels = dpi / 25.4;
-  const targetWidthPx = targetWidthMm * mmToPixels;
-  const targetHeightPx = targetHeightMm * mmToPixels;
+  const marginWidthMm = targetWidthMm + PRINT_MARGIN_MM * 2;
+  const marginHeightMm = targetHeightMm + PRINT_MARGIN_MM * 2;
 
-  // Calculate bleed dimensions (3mm on all edges)
-  const bleedPx = BLEED_MM * mmToPixels;
-  const bleedWidthPx = targetWidthPx + bleedPx * 2;
-  const bleedHeightPx = targetHeightPx + bleedPx * 2;
+  const imageRatio = imageWidth / imageHeight;
+  const toBare = ratioDistance(imageRatio, targetWidthMm / targetHeightMm);
+  const toMargin = ratioDistance(imageRatio, marginWidthMm / marginHeightMm);
+  // The most that the pixel slack can move the ratio.
+  const rounding = PIXEL_SLACK / imageWidth + PIXEL_SLACK / imageHeight;
 
-  // Calculate aspect ratios
-  const imageAspectRatio = imageWidth / imageHeight;
-  const nonBleedAspectRatio = targetWidthPx / targetHeightPx;
-  const bleedAspectRatio = bleedWidthPx / bleedHeightPx;
+  if (Math.abs(toBare - toMargin) <= rounding) {
+    return (
+      matchesCommonDpi(
+        imageWidth,
+        imageHeight,
+        targetWidthMm,
+        targetHeightMm,
+      ) ||
+      !matchesCommonDpi(imageWidth, imageHeight, marginWidthMm, marginHeightMm)
+    );
+  }
 
-  // Calculate the difference between image aspect ratio and each target aspect ratio
-  const diffToNonBleed = Math.abs(imageAspectRatio - nonBleedAspectRatio);
-  const diffToBleed = Math.abs(imageAspectRatio - bleedAspectRatio);
+  if (toBare < toMargin) return true;
 
-  // Return true if the image aspect ratio is closer to the non-bleed aspect ratio
-  // This means the image needs bleed to reach the bleed dimensions
-  return diffToNonBleed < diffToBleed;
+  // Closer to this size with the margin. It's still a bare card if it is one
+  // of another named size, unless it fits one of those with the margin.
+  const isLandscape = targetWidthMm > targetHeightMm;
+  const toNamed = (marginMm: number) =>
+    Math.min(
+      ...Object.values(CARD_DIMENSIONS).map(({ width, height }) => {
+        const ratio = (width + marginMm * 2) / (height + marginMm * 2);
+        return ratioDistance(imageRatio, isLandscape ? 1 / ratio : ratio);
+      }),
+    );
+  return toNamed(0) + rounding < Math.min(toMargin, toNamed(PRINT_MARGIN_MM));
 }
 
 /**
- * Wrapper function that takes a File and extracts the image dimensions to determine bleed needs.
+ * Wrapper function that takes an image file and extracts the image dimensions to determine bleed needs.
  * This is the main entry point for checking if an uploaded image needs bleed.
  *
- * @param imageFile - The image as a File
+ * @param imageFile - The image
  * @param targetWidthMm - Target width without bleed in mm
  * @param targetHeightMm - Target height without bleed in mm
  * @returns Promise<boolean> - true if the image needs bleed for proper formatting
  */
 export function needsBleedFromFile(
-  imageFile: File,
+  imageFile: Blob,
   targetWidthMm: number,
   targetHeightMm: number,
 ): Promise<boolean> {
@@ -190,7 +233,7 @@ export function addBleedEdge(
       const mmToPixels = dpi / 25.4;
       const targetCardWidth = Math.round(targetWidthMm * mmToPixels);
       const targetCardHeight = Math.round(targetHeightMm * mmToPixels);
-      const bleed = Math.round(BLEED_MM * mmToPixels);
+      const bleed = Math.round(PRINT_MARGIN_MM * mmToPixels);
       const finalWidth = targetCardWidth + bleed * 2;
       const finalHeight = targetCardHeight + bleed * 2;
       const blackThreshold = NEAR_BLACK_THRESHOLD;

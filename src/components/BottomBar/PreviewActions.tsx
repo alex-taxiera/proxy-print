@@ -47,6 +47,7 @@ import { PreviewContext } from "@/context/PreviewContext";
 import { PrintMode } from "@/context/SettingsContext";
 import { useGeneratePdf } from "@/hooks/useGeneratePdf";
 import { usePreviewData } from "@/hooks/usePreviewData";
+import { useCardSizeRedrawStore } from "@/store/cardSizeRedrawStore";
 import { useDownloadProgressStore } from "@/store/downloadProgressStore";
 import { useSettingsStore } from "@/store/settingsStore";
 import { progressEvents } from "@/utils/progress-events";
@@ -111,10 +112,12 @@ export const PreviewActions = () => {
   const { contentRef } = useContext(PreviewContext);
   const isLoadingImages = useDownloadProgressStore((s) => s.pending > 0);
   const { pages } = usePreviewData();
+  const isResizingCards = useCardSizeRedrawStore((s) => s.isRedrawing);
   const generateBlocker = getGeneratePdfBlocker({
     isRendering,
     isLoadingProject,
     isLoadingImages,
+    isResizingCards,
     pages,
   });
   const generatePdf = useGeneratePdf(contentRef);

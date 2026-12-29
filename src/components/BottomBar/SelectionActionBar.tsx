@@ -8,13 +8,11 @@ import {
   LuContrast,
   LuDownload,
   LuEllipsis,
-  LuExpand,
   LuFlipHorizontal2,
   LuImage,
   LuImageDown,
   LuMove,
   LuPlus,
-  LuShrink,
   LuSunDim,
   LuTrash,
   LuUndo,
@@ -39,6 +37,7 @@ import { Tooltip } from "@/components/ui/tooltip";
 
 import { AddMoreDialog } from "@/components/Preview/Card/AddMoreDialog";
 import { DownloadDialog } from "@/components/Preview/Card/DownloadDialog";
+import { MarginMenuItem } from "@/components/Preview/Card/MarginMenuItem";
 import { UpscaleMenuItems } from "@/components/Preview/Card/UpscaleMenuItems";
 import { useCardActions } from "@/components/Preview/Card/useCardActions";
 import { useDownloadPrompt } from "@/components/Preview/Card/useDownloadPrompt";
@@ -75,15 +74,13 @@ export const SelectionActionBar = () => {
     removeBacks,
     flip,
     addMore,
-    canAddBleed,
-    canRemoveBleed,
+    margin,
     canRemoveUpscale,
     canUpscale,
     canDarkenEdges,
     canRemoveEdgeDarkening,
     canRevertToOriginal,
-    addBleed,
-    removeBleed,
+    setMargin,
     darkenEdges,
     removeEdgeDarkening,
     upscale,
@@ -283,25 +280,12 @@ export const SelectionActionBar = () => {
                   <MenuItemText>Remove Upscale</MenuItemText>
                 </MenuItem>
               ) : null}
-              {canAddBleed ? (
-                <MenuItem
-                  value="add-bleed"
-                  onSelect={() => addBleed()}
-                  disabled={isLoadingProject}
-                >
-                  <LuExpand />
-                  <MenuItemText>Add bleed</MenuItemText>
-                </MenuItem>
-              ) : null}
-              {canRemoveBleed ? (
-                <MenuItem
-                  value="remove-bleed"
-                  onSelect={() => removeBleed()}
-                  disabled={isLoadingProject}
-                >
-                  <LuShrink />
-                  <MenuItemText>Remove bleed</MenuItemText>
-                </MenuItem>
+              {margin ? (
+                <MarginMenuItem
+                  {...margin}
+                  onChange={setMargin}
+                  disabled={isLoadingProject || margin.disabled}
+                />
               ) : null}
               {canDarkenEdges ? (
                 <MenuItem

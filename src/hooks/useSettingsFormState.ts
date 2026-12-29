@@ -11,130 +11,14 @@ import {
   PAGE_DIMENSIONS,
   SettingsSchema,
   DEFAULT_SETTINGS,
-  cardSizeToNameMap,
+  cardSizeName,
+  type CardSize,
   CARD_DIMENSIONS,
   pageSizeToNameMap,
   Unit,
 } from "@/context/SettingsContext";
-import {
-  ScryfallImageQueryData,
-  scryfallImagesQueryKey,
-  ScryfallImageQueryKey,
-  LocalImageQueryData,
-  localImagesQueryKey,
-  LocalImageQueryKey,
-} from "@/queries/images";
+import { scheduleCardSizeRedraw } from "@/queries/card-size-redraw";
 import { useSettingsStore } from "@/store/settingsStore";
-import { needsBleedFromFile } from "@/utils/add-bleed";
-import { renderCardImage } from "@/utils/card-image";
-
-/**
- * Wait for every image, keeping the ones that re-rendered. One image the
- * browser can't decode (or whose stored file is gone) keeps its old render
- * instead of failing the whole card size change.
- */
-const settledValues = async <T>(promises: Promise<T>[]): Promise<T[]> => {
-  const results = await Promise.allSettled(promises);
-  return results.flatMap((result) => {
-    if (result.status === "fulfilled") return [result.value];
-    console.warn(
-      "Couldn't re-render an image for the new card size",
-      result.reason,
-    );
-    return [];
-  });
-};
-
-const useHandleBleedEdgeForCardSizeChange = () => {
-  const queryClient = useQueryClient();
-
-  return async (settings: Settings) => {
-    // reprocess all image data in scryfall or local queries
-    const scryfallQueries = queryClient.getQueriesData<ScryfallImageQueryData>({
-      queryKey: scryfallImagesQueryKey(),
-    });
-
-    const cardWidth = Number(settings.cardWidth);
-    const cardHeight = Number(settings.cardHeight);
-    // Mid-edit values (an emptied field is 0) would render every card at a
-    // meaningless size; wait for a real one.
-    if (!(cardWidth > 0 && cardHeight > 0)) return;
-
-    // Imported cards (see src/utils/transfer) are stored without an
-    // `original`, since only the final rendered image is bundled — skip
-    // those rather than crashing on a missing original.
-    const nextScryfallData = await settledValues(
-      scryfallQueries
-        .filter(([, old]) => old && "original" in old)
-        .map(async ([key, old]) => {
-          const data = await renderCardImage(
-            old!.original,
-            old!.mimeType,
-            cardWidth,
-            cardHeight,
-            { hasBleed: true, hasDarkenedEdges: old!.hasDarkenedEdges },
-          );
-          return [key, data] as [ScryfallImageQueryKey, Blob];
-        }),
-    );
-
-    for (const [key, next] of nextScryfallData) {
-      queryClient.setQueryData<ScryfallImageQueryData, ScryfallImageQueryKey>(
-        key,
-        (old) => {
-          if (!old) {
-            return undefined;
-          }
-
-          return {
-            ...old,
-            data: next,
-          };
-        },
-      );
-    }
-
-    const localQueries = queryClient.getQueriesData<LocalImageQueryData>({
-      queryKey: localImagesQueryKey(),
-    });
-
-    const nextLocalData = await settledValues(
-      localQueries
-        .filter(([, old]) => old && "original" in old)
-        .map(async ([key, old]) => {
-          const needsBleedEdge = await needsBleedFromFile(
-            old!.original,
-            cardWidth,
-            cardHeight,
-          );
-          const data = await renderCardImage(
-            old!.original,
-            old!.mimeType,
-            cardWidth,
-            cardHeight,
-            {
-              hasBleed: needsBleedEdge,
-              hasDarkenedEdges: old!.hasDarkenedEdges,
-            },
-          );
-          return [key, data] as [LocalImageQueryKey, Blob];
-        }),
-    );
-
-    for (const [key, next] of nextLocalData) {
-      queryClient.setQueryData<LocalImageQueryData>(key, (old) => {
-        if (!old) {
-          return undefined;
-        }
-
-        return {
-          ...old,
-          data: next,
-        };
-      });
-    }
-  };
-};
 
 const calculatePageDimensions = (value: string, unit: Settings["unit"]) => {
   const convertedValue =
@@ -147,8 +31,7 @@ export const useSettingsFormState = () => {
   const formState = useSettingsStore((s) => s.formState);
   const setFormState = useSettingsStore((s) => s.setFormState);
 
-  const handleBleedEdgeForCardSizeChange =
-    useHandleBleedEdgeForCardSizeChange();
+  const queryClient = useQueryClient();
 
   const formErrors = (() => {
     const { error } = SettingsSchema.safeParse(formState);
@@ -163,7 +46,7 @@ export const useSettingsFormState = () => {
     );
   })();
 
-  const handle = async (updates: Partial<Settings>) => {
+  const handle = (updates: Partial<Settings>) => {
     const nextState = {
       ...formState,
       ...Object.fromEntries(
@@ -175,13 +58,6 @@ export const useSettingsFormState = () => {
     };
 
     const updatedKeys = Object.keys(updates) as Array<keyof Settings>;
-
-    if (
-      updatedKeys.includes("cardHeight") ||
-      updatedKeys.includes("cardWidth")
-    ) {
-      await handleBleedEdgeForCardSizeChange(nextState);
-    }
 
     if (
       nextState.unit !== formState.unit &&
@@ -199,36 +75,41 @@ export const useSettingsFormState = () => {
     }
 
     setFormState(nextState);
+
+    if (
+      updatedKeys.includes("cardHeight") ||
+      updatedKeys.includes("cardWidth")
+    ) {
+      scheduleCardSizeRedraw(queryClient);
+    }
   };
 
   const buildTextInputChangeHandler =
     (key: keyof Settings) => (event: React.ChangeEvent<HTMLInputElement>) => {
-      void handle({ [key]: event.target.value });
+      handle({ [key]: event.target.value });
     };
 
   const buildNumberInputChangeHandler =
     (key: keyof Settings) => (details: NumberInputValueChangeDetails) => {
-      void handle({ [key]: details.value });
+      handle({ [key]: details.value });
     };
 
   const buildCheckboxChangeHandler =
     (key: keyof Settings) => (details: CheckboxCheckedChangeDetails) => {
-      void handle({ [key]: details.checked });
+      handle({ [key]: details.checked });
     };
 
   const buildSelectChangeHandler =
     (key: keyof Settings) => (details: SelectValueChangeDetails) => {
-      void handle({ [key]: details.value[0] });
+      handle({ [key]: details.value[0] });
     };
 
   const cardSizeChangeHandler = (details: SelectValueChangeDetails) => {
-    const value = details.value[0] as `${number}-${number}`;
-    const cardSize = cardSizeToNameMap[value];
+    const name = details.value[0];
+    if (!(name in CARD_DIMENSIONS)) return;
+    const { width, height } = CARD_DIMENSIONS[name as CardSize];
 
-    void handle({
-      cardHeight: CARD_DIMENSIONS[cardSize].height.toString(),
-      cardWidth: CARD_DIMENSIONS[cardSize].width.toString(),
-    });
+    handle({ cardHeight: height.toString(), cardWidth: width.toString() });
   };
 
   const isLandscape =
@@ -241,7 +122,7 @@ export const useSettingsFormState = () => {
     const pageWidth = PAGE_DIMENSIONS[pageSize].width;
     const pageHeight = PAGE_DIMENSIONS[pageSize].height;
 
-    void handle({
+    handle({
       pageWidth: isLandscape ? pageHeight.toString() : pageWidth.toString(),
       pageHeight: isLandscape ? pageWidth.toString() : pageHeight.toString(),
       unit: PAGE_DIMENSIONS[pageSize].unit,
@@ -250,10 +131,12 @@ export const useSettingsFormState = () => {
 
   const buildColorPickerChangeHandler =
     (key: keyof Settings) => (details: ColorPickerValueChangeDetails) => {
-      void handle({ [key]: details.value.toString("hex") });
+      handle({ [key]: details.value.toString("hex") });
     };
 
-  const cardSizeValue = `${formState.cardWidth}-${formState.cardHeight}`;
+  const cardSizeValue: CardSize | "custom" =
+    cardSizeName(Number(formState.cardWidth), Number(formState.cardHeight)) ??
+    "custom";
 
   const pageSizeValue = isLandscape
     ? `${formState.pageHeight}${formState.unit}-${formState.pageWidth}${formState.unit}`

@@ -1,11 +1,6 @@
-import {
-  addBleedEdge,
-  BLEED_MM,
-  calculateDpi,
-  isUsableCardSize,
-  needsBleed,
-} from "./add-bleed";
+import { addBleedEdge, calculateDpi, isUsableCardSize } from "./add-bleed";
 import { darkenEdgePixels, getEdgeBandPx } from "./darken-edges";
+import { PRINT_MARGIN_MM } from "./print-margin";
 
 /**
  * Darkens the border of an image that is not getting generated bleed. Images
@@ -23,20 +18,13 @@ export async function darkenEdges(
   const bitmap = await createImageBitmap(src);
   const { width, height } = bitmap;
 
-  // An image that already includes bleed has its border further in, so
+  // Without generated bleed the outside of the image is its own margin, so
   // the band is measured from the cut line rather than the image edge.
-  const includesBleed = !needsBleed(
-    width,
-    height,
-    targetWidthMm,
-    targetHeightMm,
-  );
-  const insetMm = includesBleed ? BLEED_MM : 0;
   const dpi = calculateDpi(
     width,
     height,
-    targetWidthMm + insetMm * 2,
-    targetHeightMm + insetMm * 2,
+    targetWidthMm + PRINT_MARGIN_MM * 2,
+    targetHeightMm + PRINT_MARGIN_MM * 2,
   );
 
   const canvas = document.createElement("canvas");
@@ -51,7 +39,7 @@ export async function darkenEdges(
     imageData.data,
     width,
     height,
-    getEdgeBandPx(dpi / 25.4, insetMm),
+    getEdgeBandPx(dpi / 25.4, PRINT_MARGIN_MM),
   );
   ctx.putImageData(imageData, 0, 0);
 
