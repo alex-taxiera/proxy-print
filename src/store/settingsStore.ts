@@ -401,6 +401,15 @@ export const migrateStandardCardSizeV14 = <
 // Zustand store
 // ---------------------------------------------------------------------------
 
+/**
+ * A preset's card back says auto rather than nothing, so that loading it puts
+ * back a margin chosen for the same image since.
+ */
+const withMarginChoice = (
+  back: PresetData["defaultCardBack"],
+): PresetData["defaultCardBack"] =>
+  back && !("id" in back) ? { ...back, margin: back.margin ?? "auto" } : back;
+
 const applyValidKeysToSettings = (
   current: Settings,
   next: Settings,
@@ -523,7 +532,7 @@ export const useSettingsStore = create<SettingsStore>()(
               settings: preset.settings,
               formState: preset.settings,
               activeBasePdfId: preset.basePdfId,
-              defaultCardBack: preset.defaultCardBack,
+              defaultCardBack: withMarginChoice(preset.defaultCardBack),
               activePresetName: name,
             };
           }),

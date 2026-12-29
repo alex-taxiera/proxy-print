@@ -12,14 +12,16 @@ export type GoogleImageData = {
 export type LocalImageData = {
   file: File;
   hash: string;
-  /** The margin chosen for it as the default card back, which no project saves. */
+  /** Whether it has its margin, where known before it is loaded: chosen for
+   * the default card back, or measured in the PDF it came from. */
   margin?: MarginChoice;
 };
 
 export type ScryfallImageData = {
   uri: string;
   name: string;
-  /** The margin chosen for it as the default card back, which no project saves. */
+  /** Whether it has its margin, where known before it is loaded: chosen for
+   * the default card back, or measured in the PDF it came from. */
   margin?: MarginChoice;
 };
 

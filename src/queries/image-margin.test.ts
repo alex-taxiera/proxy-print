@@ -1,15 +1,20 @@
+import { QueryClient } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { needsBleedFromFile } from "@/utils/add-bleed";
 import { renderCardImage } from "@/utils/card-image";
 
-import { isEditableImage, rerenderImage } from "./image-margin";
+import { isEditableImage, rerenderImage, setImageMargin } from "./image-margin";
 import {
   getLocalImageQueryKey,
   getScryfallImageQueryKey,
   type LocalImageQueryData,
 } from "./images";
 
+const settings = vi.hoisted(() => ({ cardWidth: "63", cardHeight: "88" }));
+vi.mock("@/store/settingsStore", () => ({
+  useSettingsStore: { getState: () => ({ settings: { ...settings } }) },
+}));
 vi.mock("@/utils/add-bleed");
 vi.mock("@/utils/card-image");
 
@@ -94,4 +99,75 @@ it("can't redraw an image without its original", () => {
     false,
   );
   expect(isEditableImage(image)).toBe(true);
+});
+
+describe("setImageMargin", () => {
+  const start = (state: Partial<LocalImageQueryData> = {}) => {
+    const queryClient = new QueryClient();
+    queryClient.setQueryData(local, { ...image, ...state });
+    settings.cardWidth = "63";
+    return {
+      queryClient,
+      read: () => queryClient.getQueryData<LocalImageQueryData>(local),
+    };
+  };
+  /** Holds a drawing until it is let go. */
+  const holdNextDrawing = (result: Blob) => {
+    let finish = () => {};
+    vi.mocked(renderCardImage).mockImplementationOnce(
+      () => new Promise((resolve) => (finish = () => resolve(result))),
+    );
+    return () => finish();
+  };
+
+  it("stores the choice and draws the image", async () => {
+    const { queryClient, read } = start();
+    const done = setImageMargin(queryClient, local, "no");
+    expect(read()).toMatchObject({ margin: "no", isProcessing: true });
+    await done;
+    expect(read()).toMatchObject({
+      data: rendered,
+      hasBleed: true,
+      margin: "no",
+      isProcessing: false,
+    });
+  });
+
+  it("ends on the last choice, whichever is drawn first", async () => {
+    const { queryClient, read } = start();
+    const letGo = holdNextDrawing(new Blob(["slow"]));
+    const first = setImageMargin(queryClient, local, "no");
+    await setImageMargin(queryClient, local, "yes");
+    letGo();
+    await first;
+    expect(read()).toMatchObject({
+      data: rendered,
+      hasBleed: false,
+      margin: "yes",
+      isProcessing: false,
+    });
+  });
+
+  it("draws again when the card size changes meanwhile", async () => {
+    const { queryClient, read } = start();
+    const letGo = holdNextDrawing(new Blob(["old size"]));
+    const done = setImageMargin(queryClient, local, "no");
+    await vi.waitFor(() => expect(renderCardImage).toHaveBeenCalled());
+    settings.cardWidth = "70";
+    letGo();
+    await done;
+    expect(vi.mocked(renderCardImage).mock.lastCall?.[2]).toBe(70);
+    expect(read()?.data).toBe(rendered);
+  });
+
+  it("goes back to the choice it had when it can't be drawn", async () => {
+    const { queryClient, read } = start({ margin: "yes" });
+    vi.mocked(renderCardImage).mockRejectedValueOnce(new Error("no"));
+    await expect(setImageMargin(queryClient, local, "no")).rejects.toThrow();
+    expect(read()).toMatchObject({
+      data: original,
+      margin: "yes",
+      isProcessing: false,
+    });
+  });
 });

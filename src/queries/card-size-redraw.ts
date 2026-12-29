@@ -1,14 +1,9 @@
-import type { QueryClient, QueryKey } from "@tanstack/react-query";
+import type { QueryClient } from "@tanstack/react-query";
 
 import { useCardSizeRedrawStore } from "@/store/cardSizeRedrawStore";
-import { useSettingsStore } from "@/store/settingsStore";
 import { forEachLimited } from "@/utils/for-each-limited";
 
-import {
-  isEditableImage,
-  MAX_CONCURRENT_RENDERS,
-  rerenderImage,
-} from "./image-margin";
+import { MAX_CONCURRENT_RENDERS, redrawCachedImage } from "./image-margin";
 import { imagesQueryKey, type ImageQueryData } from "./images";
 
 /** How long the size has to stay put: typing passes through sizes on its way. */
@@ -16,39 +11,6 @@ export const REDRAW_DELAY_MS = 400;
 
 let latest = 0;
 let timer: ReturnType<typeof setTimeout> | undefined;
-
-const redrawImage = async (
-  queryClient: QueryClient,
-  queryKey: QueryKey,
-  isCurrent: () => boolean,
-) => {
-  const { cardWidth, cardHeight } = useSettingsStore.getState().settings;
-  while (isCurrent()) {
-    const image = queryClient.getQueryData<ImageQueryData>(queryKey);
-    // Cards without an original can't be drawn again: MPCFill's, and imported
-    // ones (see src/utils/transfer), which are bundled as rendered.
-    if (!isEditableImage(image)) return;
-    try {
-      const next = await rerenderImage(
-        queryKey,
-        image,
-        Number(cardWidth),
-        Number(cardHeight),
-      );
-      if (!isCurrent()) return;
-      // Changed in the meantime, such as its margin: draw what it is now.
-      if (queryClient.getQueryData<ImageQueryData>(queryKey) !== image) {
-        continue;
-      }
-      queryClient.setQueryData<ImageQueryData>(queryKey, { ...image, ...next });
-    } catch (error) {
-      // One image the browser can't decode (or whose stored file is gone)
-      // keeps its old render instead of stopping the rest.
-      console.warn("Couldn't redraw an image for the new card size", error);
-    }
-    return;
-  }
-};
 
 /**
  * Draws every card again for the card size in settings, once it has stopped
@@ -65,7 +27,12 @@ export const scheduleCardSizeRedraw = (queryClient: QueryClient) => {
       .getQueriesData<ImageQueryData>({ queryKey: imagesQueryKey() })
       .map(([queryKey]) => queryKey);
     void forEachLimited(queryKeys, MAX_CONCURRENT_RENDERS, (queryKey) =>
-      redrawImage(queryClient, queryKey, isCurrent),
+      redrawCachedImage(queryClient, queryKey, isCurrent).catch(
+        // One image the browser can't decode (or whose stored file is gone)
+        // keeps its old render instead of stopping the rest.
+        (error: unknown) =>
+          console.warn("Couldn't redraw an image for the new card size", error),
+      ),
     ).finally(() => {
       if (isCurrent()) {
         useCardSizeRedrawStore.setState({ isRedrawing: false });

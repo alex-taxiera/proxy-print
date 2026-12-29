@@ -338,6 +338,7 @@ export const Card = ({
                 width="calc(var(--card-width, 63mm) + var(--image-zoom-width))"
                 height="calc(var(--card-height, 88mm) + var(--image-zoom-width))"
                 maxWidth="unset"
+                flexShrink={0}
                 objectFit="cover"
                 position="relative"
                 draggable={false}

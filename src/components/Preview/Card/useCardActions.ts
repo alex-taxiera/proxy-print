@@ -117,12 +117,13 @@ const hasOriginal = (
   hasBleed: boolean;
   hasDarkenedEdges?: boolean;
   margin?: MarginChoice;
+  isProcessing?: boolean;
   upscaledOriginal?: Blob;
 } => "original" in queryData;
 
 type CardActionStates = {
   /** Null when none of the cards can have their margin chosen. */
-  margin: Pick<MarginMenuItemProps, "value" | "hasMargin"> | null;
+  margin: Pick<MarginMenuItemProps, "value" | "hasMargin" | "disabled"> | null;
   canUpscale: boolean;
   canRemoveUpscale: boolean;
   canDarkenEdges: boolean;
@@ -161,6 +162,8 @@ const getCardActionStates = (
         ? {
             value: choices.size === 1 ? [...choices][0] : null,
             hasMargin: bleeds.size === 1 ? !editable[0].hasBleed : null,
+            // Another action would write its older copy of the image back.
+            disabled: editable.some((d) => d.isProcessing),
           }
         : null,
     canUpscale: allData.some((d) => d && hasOriginal(d) && !d.isUpscaled),
