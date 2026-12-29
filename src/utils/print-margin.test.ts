@@ -77,6 +77,14 @@ describe("settings saved with a Standard card at 63 x 88", () => {
     expect(migrated.presets.tarot.settings.cardWidth).toBe("70");
   });
 
+  it("keep the longest guides they could have", () => {
+    const longest = { ...old, guideLength: "31.5" };
+    expect(SettingsSchema.parse(longest).guideLength).toBe("31.496");
+    expect(
+      SettingsSchema.safeParse({ ...old, guideLength: "40" }).success,
+    ).toBe(false);
+  });
+
   it("are still named Standard, and other sizes aren't", () => {
     expect(cardSizeName(63, 88)).toBe("standard");
     expect(cardSizeName(62.992, 87.884)).toBe("standard");

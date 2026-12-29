@@ -1,16 +1,38 @@
-import { useQueryClient } from "@tanstack/react-query";
+import { useQueryClient, type QueryKey } from "@tanstack/react-query";
 
 import { toaster } from "@/components/ui/toaster";
 
 import type { Image } from "@/context/ImagesContext";
-import { isEditableImage, rerenderImage } from "@/queries/image-margin";
+import {
+  isEditableImage,
+  MAX_CONCURRENT_RENDERS,
+  rerenderImage,
+} from "@/queries/image-margin";
 import {
   getQueryKeyForImage,
+  getQueryKeyForImageData,
   type ImageQueryData,
   type MarginChoice,
 } from "@/queries/images";
 import { useSettingsStore } from "@/store/settingsStore";
+import { forEachLimited } from "@/utils/for-each-limited";
 import { formatCount } from "@/utils/pluralize";
+
+/**
+ * The default card back's image belongs to no project, so nothing saves what
+ * is chosen for it. Keep that with the card back in settings.
+ */
+const rememberForCardBack = (queryKey: QueryKey, margin: MarginChoice) => {
+  const { defaultCardBack, setDefaultCardBack } = useSettingsStore.getState();
+  if (
+    defaultCardBack &&
+    !("id" in defaultCardBack) &&
+    JSON.stringify(getQueryKeyForImageData(defaultCardBack)) ===
+      JSON.stringify(queryKey)
+  ) {
+    setDefaultCardBack({ ...defaultCardBack, margin });
+  }
+};
 
 /** Sets whether images have their margin, and draws them again to suit. */
 export const useSetMargin = () => {
@@ -26,10 +48,13 @@ export const useSetMargin = () => {
       }),
     );
 
-    const results = await Promise.all(
-      [...queryKeys.values()].map(async (queryKey) => {
+    let failed = 0;
+    await forEachLimited(
+      [...queryKeys.values()],
+      MAX_CONCURRENT_RENDERS,
+      async (queryKey) => {
         const image = queryClient.getQueryData<ImageQueryData>(queryKey);
-        if (!isEditableImage(image)) return true;
+        if (!isEditableImage(image)) return;
         const set = (next: ImageQueryData) =>
           queryClient.setQueryData<ImageQueryData>(queryKey, next);
 
@@ -43,17 +68,16 @@ export const useSetMargin = () => {
             margin,
           );
           set({ ...image, ...next, isProcessing: false });
-          return true;
+          rememberForCardBack(queryKey, margin);
         } catch (error) {
           // Keep the image it had, so it doesn't stay stuck processing.
           set({ ...image, isProcessing: false });
           console.error("Couldn't change an image's margin", queryKey, error);
-          return false;
+          failed++;
         }
-      }),
+      },
     );
 
-    const failed = results.filter((ok) => !ok).length;
     if (failed === 0) return;
     toaster.create({
       type: "error",

@@ -85,10 +85,18 @@ export const migrateNominalStandardSize = (raw: unknown): unknown => {
   ) {
     return raw;
   }
+  const { width, height } = CARD_DIMENSIONS.standard;
+  // Guides can be half the card's width at most, which is now a hair less.
+  const maxGuideLength = width / 2;
   return {
     ...raw,
-    cardWidth: CARD_DIMENSIONS.standard.width.toString(),
-    cardHeight: CARD_DIMENSIONS.standard.height.toString(),
+    cardWidth: width.toString(),
+    cardHeight: height.toString(),
+    ...("guideLength" in raw &&
+      Number(raw.guideLength) > maxGuideLength &&
+      Number(raw.guideLength) <= NOMINAL_STANDARD.width / 2 && {
+        guideLength: maxGuideLength.toString(),
+      }),
   };
 };
 

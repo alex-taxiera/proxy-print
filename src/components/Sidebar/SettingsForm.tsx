@@ -561,6 +561,9 @@ export const SettingsForm = () => {
   };
 
   const cardSizeCollection = createListCollection({
+    // "Custom" only names a size typed into the fields. It isn't in the list,
+    // so arrow keys and typeahead on the closed trigger must skip it too.
+    isItemDisabled: (item) => item.hidden,
     items: [
       ...(Object.keys(CARD_DIMENSIONS) as CardSize[]).map((name) => ({
         label: `${name.charAt(0).toUpperCase()}${name.slice(1)} (${cardSizeLabel(name)})`,
@@ -742,7 +745,7 @@ export const SettingsForm = () => {
                 pageHeight: formState.pageHeight,
                 unit: formState.unit,
               }}
-              onChange={(next) => void handle(next)}
+              onChange={(next) => handle(next)}
               disabled={isPageSizeLocked}
               disabledTooltip="Locked to Base PDF dimensions"
               errors={{

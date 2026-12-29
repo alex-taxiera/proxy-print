@@ -11,7 +11,8 @@ import {
 } from "@/desktop/window";
 import {
   ImageQueryData,
-  getIsDownloadableImageCacheEvent,
+  getImageSignature,
+  getIsImageCacheEvent,
   getQueryDataForImage,
   getQueryKeyForImageData,
 } from "@/queries/images";
@@ -81,7 +82,7 @@ export const ImagesProvider = (
   const [imagesWithError, setImagesWithError] = useState<FailedImage[]>([]);
   const [isRendering, setIsRendering] = useState(false);
   const [cacheVersion, setCacheVersion] = useState(0);
-  const [savedCacheSizes, setSavedCacheSizes] = useState<Map<string, number>>(
+  const [savedSignatures, setSavedSignatures] = useState<Map<string, string>>(
     new Map(),
   );
   const [isLoadingProject, setIsLoadingProject] = useState(false);
@@ -545,7 +546,7 @@ export const ImagesProvider = (
 
   useEffect(() => {
     return queryClient.getQueryCache().subscribe((event) => {
-      if (getIsDownloadableImageCacheEvent(event)) {
+      if (getIsImageCacheEvent(event)) {
         setCacheVersion((v) => v + 1);
       }
     });
@@ -575,12 +576,12 @@ export const ImagesProvider = (
       for (const img of [slot.front, slot.back]) {
         if (!img) continue;
         const qk = JSON.stringify(getQueryKeyForImageData(img));
-        const savedSize = savedCacheSizes.get(qk);
-        if (savedSize === undefined) continue;
-        const currentSize = queryClient.getQueryData<ImageQueryData>(
+        const signature = savedSignatures.get(qk);
+        if (signature === undefined) continue;
+        const cached = queryClient.getQueryData<ImageQueryData>(
           getQueryKeyForImageData(img),
-        )?.data.size;
-        if (currentSize !== savedSize) return true;
+        );
+        if (!cached || getImageSignature(cached) !== signature) return true;
       }
       return false;
     });
@@ -593,7 +594,7 @@ export const ImagesProvider = (
     activeProjectName,
     storeProjects,
     cacheVersion,
-    savedCacheSizes,
+    savedSignatures,
     queryClient,
   ]);
 
@@ -634,7 +635,7 @@ export const ImagesProvider = (
       front: slot.front,
       back: slot.back,
     }));
-    const sizes = new Map<string, number>();
+    const signatures = new Map<string, string>();
     try {
       for (const slot of currentSlots) {
         for (const image of [slot.front, slot.back]) {
@@ -643,7 +644,7 @@ export const ImagesProvider = (
           const cached = queryClient.getQueryData<ImageQueryData>(queryKey);
           if (cached) {
             await persistImageQueryData(queryKey, cached);
-            sizes.set(JSON.stringify(queryKey), cached.data.size);
+            signatures.set(JSON.stringify(queryKey), getImageSignature(cached));
           }
         }
       }
@@ -659,7 +660,7 @@ export const ImagesProvider = (
       });
       return;
     }
-    setSavedCacheSizes(sizes);
+    setSavedSignatures(signatures);
     storeSaveProject(name, projectSlots);
   };
 
@@ -678,13 +679,16 @@ export const ImagesProvider = (
           return cached ? { queryKey, cached } : null;
         }),
       );
-      const sizes = new Map<string, number>();
+      const signatures = new Map<string, string>();
       for (const result of results) {
         if (!result) continue;
         queryClient.setQueryData(result.queryKey, result.cached);
-        sizes.set(JSON.stringify(result.queryKey), result.cached.data.size);
+        signatures.set(
+          JSON.stringify(result.queryKey),
+          getImageSignature(result.cached),
+        );
       }
-      setSavedCacheSizes(sizes);
+      setSavedSignatures(signatures);
       onClear();
       onAddSlots(project.slots);
       storeSetActiveProjectName(name);

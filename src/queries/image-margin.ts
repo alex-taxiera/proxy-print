@@ -9,6 +9,9 @@ import {
   type MarginChoice,
 } from "./images";
 
+/** Each holds canvases of its full size, which upscaled cards make large. */
+export const MAX_CONCURRENT_RENDERS = 3;
+
 export type EditableImageQueryData = Extract<
   ImageQueryData,
   { original: Blob }
