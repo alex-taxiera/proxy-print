@@ -45,6 +45,20 @@ describe("saveToDisk", () => {
     expect(native.calls().at(-1)).toBe("save_file_close");
   });
 
+  it("sends a write too large for one IPC call in slices", async () => {
+    const native = nativeSide();
+    const bytes = new Uint8Array(40 * 1024 * 1024);
+    bytes[0] = 1;
+    bytes[bytes.length - 1] = 2;
+
+    expect(await saveToDisk("big.zip", (sink) => sink.write(bytes))).toBe(true);
+
+    const sizes = native.written.map((slice) => slice.length);
+    expect(sizes).toEqual([16, 16, 8].map((mb) => mb * 1024 * 1024));
+    expect(native.written[0][0]).toBe(1);
+    expect(native.written.at(-1)!.at(-1)).toBe(2);
+  });
+
   it("doesn't make the file when the user cancels the dialog", async () => {
     const native = nativeSide({ cancel: true });
     const write = vi.fn();
