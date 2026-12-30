@@ -10,6 +10,14 @@ import { ChunkedWriter, writeBlob, type ByteSink } from "@/utils/byte-sink";
  * don't come through here; see `pdf-job.ts`.)
  */
 
+/**
+ * The most one IPC call carries. The native side refuses a write over
+ * 256 MB, and some writes come in whole: a Blob's stream can yield it in one
+ * chunk (the macOS app's did for a 534 MB zip), and a bundle passes an image
+ * or base PDF on as it is. Larger writes go in slices.
+ */
+const MAX_WRITE_BYTES = 16 * 1024 * 1024;
+
 /** A file the user picked, open for writing. */
 type DesktopFile = ByteSink & {
   close(): Promise<void>;
@@ -23,10 +31,17 @@ const openDesktopFile = async (
   const id = await invoke<number | null>("save_file_open", { fileName });
   if (id === null) return null;
   return {
-    write: (bytes) =>
-      invoke<void>("save_file_write", bytes, {
-        headers: { "x-save-file": String(id) },
-      }),
+    write: async (bytes) => {
+      // A slice is a view of the same bytes: no copy, and the IPC sends only
+      // the view.
+      for (let start = 0; start < bytes.length; start += MAX_WRITE_BYTES) {
+        await invoke<void>(
+          "save_file_write",
+          bytes.subarray(start, start + MAX_WRITE_BYTES),
+          { headers: { "x-save-file": String(id) } },
+        );
+      }
+    },
     close: () => invoke<void>("save_file_close", { id }),
     abort: () => invoke<void>("save_file_abort", { id }).catch(() => undefined),
   };
